@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>HarmonyOS 无线调试控制台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%23286983'/%3E%3Cpath d='M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27 18 29.5 12.4 27 8.5 23.3 8.5 18.2V11.4L18 7.5Z' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14 18.2 16.9 21.1 22.6 15' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./rosepine-tokens.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <!-- Demo Bar (hidden in Live Mode) -->
+  <div id="demo-banner" class="demo-bar" hidden>
+    <div class="container demo-bar-inner">
+      <span class="demo-bar-label">离线演练模式 · 本地 WebCrypto 真实运行</span>
+      <div class="demo-bar-actions">
+        <button id="btn-demo-reset" class="btn-subtle" type="button">重置</button>
+        <button id="btn-demo-reload-vault" class="btn-subtle" type="button">模拟重载</button>
+        <a class="btn-subtle" href="./index.html">返回首页</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <svg class="brand-icon" width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="11" fill="var(--rosepine-accent)"/>
+          <path d="M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27.0 18 29.5C12.4 27.0 8.5 23.3 8.5 18.2V11.4L18 7.5Z" stroke="var(--rosepine-on-accent)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M14 18.2 16.9 21.1 22.6 15.0" stroke="var(--rosepine-on-accent)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="brand-text">
+          <strong>无线调试控制台</strong>
+          <span id="bridge-status-text">正在检测本机桥接…</span>
+        </div>
+      </div>
+      <div class="theme-switch" role="group" aria-label="外观主题">
+        <button class="theme-opt" type="button" data-theme-choice="auto" aria-pressed="true">自动</button>
+        <button class="theme-opt" type="button" data-theme-choice="light" aria-pressed="false">Dawn</button>
+        <button class="theme-opt" type="button" data-theme-choice="dark" aria-pressed="false">Rosé Pine</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Global Notice -->
+  <div id="notice-banner" class="container notice-wrap" hidden>
+    <div id="notice-box" class="notice-box" role="status" aria-live="polite">
+      <span id="notice-text"></span>
+      <button id="btn-notice-close" class="btn-icon" type="button" aria-label="关闭提示">✕</button>
+    </div>
+  </div>
+
+  <!-- Main Workspace (Mobile: Stepper -> Active Step -> Vault; Foldable/Desktop: Left Rail + Main Panel) -->
+  <main class="container workspace-grid fold-split">
+    <nav class="card stepper-card" aria-label="配对与安装步骤">
+      <div class="card-head">
+        <h2>步骤</h2>
+        <span id="overall-stage-chip" class="stage-counter">1 / 4</span>
+      </div>
+      <ol class="stepper-list">
+        <li>
+          <button id="nav-step-pair" class="step-nav-btn is-active" type="button" data-step="pair">
+            <span class="step-dot">1</span>
+            <span class="step-meta">
+              <strong>本机配对</strong>
+              <small id="nav-desc-pair">核对 6 位配对码</small>
+            </span>
+          </button>
+        </li>
+        <li>
+          <button id="nav-step-hdc" class="step-nav-btn" type="button" data-step="hdc">
+            <span class="step-dot">2</span>
+            <span class="step-meta">
+              <strong>无线调试</strong>
+              <small id="nav-desc-hdc">输入 5 位端口</small>
+            </span>
+          </button>
+        </li>
+        <li>
+          <button id="nav-step-auth" class="step-nav-btn" type="button" data-step="auth">
+            <span class="step-dot">3</span>
+            <span class="step-meta">
+              <strong>华为登录</strong>
+              <small id="nav-desc-auth">未登录</small>
+            </span>
+          </button>
+        </li>
+        <li>
+          <button id="nav-step-install" class="step-nav-btn" type="button" data-step="install">
+            <span class="step-dot">4</span>
+            <span class="step-meta">
+              <strong>选包安装</strong>
+              <small id="nav-desc-install">本地 .hap / 占位包</small>
+            </span>
+          </button>
+        </li>
+      </ol>
+    </nav>
+
+    <!-- Main Step Panel -->
+    <section class="main-column">
+      <!-- STEP 1: PAIRING -->
+      <article id="panel-pair" class="card step-card">
+        <div class="step-head">
+          <h1>本机配对</h1>
+          <span id="pair-status-text" class="status-text is-accent">等待配对</span>
+        </div>
+        <p class="step-lead">核对下方 6 位配对码与终端一致后，在终端按回车确认。</p>
+
+        <div class="pair-code-box">
+          <span class="pair-code-label">配对码</span>
+          <div id="pair-code-value" class="pair-code-value" aria-live="polite">--- ---</div>
+          <p id="pair-code-hint" class="pair-code-hint">正在获取配对码…</p>
+        </div>
+
+        <div id="pair-error" class="inline-error" hidden></div>
+
+        <div class="btn-row">
+          <button id="btn-pair-request" class="btn btn-secondary" type="button">重新获取</button>
+          <button id="btn-demo-pair-approve" class="btn btn-primary" type="button" hidden>模拟终端确认</button>
+          <button id="btn-pair-next" class="btn btn-primary" type="button" hidden>下一步：无线调试</button>
+        </div>
+      </article>
+
+      <!-- STEP 2: WIRELESS HDC -->
+      <article id="panel-hdc" class="card step-card" hidden>
+        <div class="step-head">
+          <div class="heading-with-info">
+            <h1>连接无线调试</h1>
+            <button
+              class="info-btn"
+              type="button"
+              aria-label="了解更多"
+              aria-expanded="false"
+              aria-controls="popover-hdc-trust"
+              aria-haspopup="dialog"
+            >
+              <span class="info-btn-circle" aria-hidden="true">i</span>
+            </button>
+          </div>
+          <span id="hdc-status-text" class="status-text">待连接</span>
+        </div>
+        <p class="step-lead">输入手机「无线调试」页面显示的 5 位端口号。</p>
+
+        <form id="hdc-form" class="form-stack" novalidate>
+          <label class="field">
+            <span>无线调试端口（5 位数字，可选 <code>IP:端口</code>）</span>
+            <input
+              id="hdc-target-input"
+              type="text"
+              inputmode="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="例如 38921"
+            >
+          </label>
+          <div id="hdc-error" class="inline-error" hidden></div>
+          <div class="btn-row">
+            <button id="btn-hdc-connect" class="btn btn-primary" type="submit">连接无线调试</button>
+            <button id="btn-demo-hdc-trust" class="btn btn-secondary" type="button" hidden>模拟点击「信任」</button>
+          </div>
+        </form>
+
+        <div id="hdc-trust-box" class="inline-callout is-accent" hidden>
+          <strong id="hdc-trust-title">请在系统弹窗点击「信任」</strong>
+          <p id="hdc-trust-desc">核对设备名称 <code>ShellBroker_Web</code> 后点击信任，本页将自动完成握手。</p>
+        </div>
+
+        <div id="hdc-device-card" class="result-panel" hidden>
+          <div class="card-head">
+            <h3>设备已连接</h3>
+            <span class="status-text is-good">无线调试就绪</span>
+          </div>
+          <dl class="kv-grid">
+            <div><dt>设备型号</dt><dd id="dev-model">-</dd></div>
+            <div><dt>系统版本</dt><dd id="dev-os">-</dd></div>
+            <div><dt>CPU 架构</dt><dd id="dev-abi">-</dd></div>
+            <div><dt>脱敏 UDID</dt><dd id="dev-udid" class="mono">-</dd></div>
+          </dl>
+          <div class="btn-row">
+            <button id="btn-hdc-next" class="btn btn-primary" type="button">下一步：华为登录</button>
+            <button id="btn-hdc-skip-to-install" class="btn btn-secondary" type="button">已有缓存，直接选包</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 3: HUAWEI ONE-TIME LOGIN -->
+      <article id="panel-auth" class="card step-card" hidden>
+        <div class="step-head">
+          <div class="heading-with-info">
+            <h1>华为开发者登录</h1>
+            <button
+              class="info-btn"
+              type="button"
+              aria-label="了解更多"
+              aria-expanded="false"
+              aria-controls="popover-huawei-auth"
+              aria-haspopup="dialog"
+            >
+              <span class="info-btn-circle" aria-hidden="true">i</span>
+            </button>
+          </div>
+          <span id="auth-status-text" class="status-text">未登录</span>
+        </div>
+        <p class="step-lead">登录一次用于向华为官方申请调试证书与 Profile。</p>
+
+        <!-- Authorized State -->
+        <div id="auth-authorized-box" class="result-panel is-good" hidden>
+          <div class="card-head">
+            <h3>已登录</h3>
+            <span id="auth-reused-badge" class="status-text is-good">仅本次会话</span>
+          </div>
+          <p id="auth-storage-desc" class="muted-line">令牌仅存于当前页面内存，关闭标签页自动清除。</p>
+          <dl class="kv-grid">
+            <div><dt>账号 ID</dt><dd id="auth-user-masked" class="mono">-</dd></div>
+            <div><dt>服务区域</dt><dd id="auth-site-label">中国大陆</dd></div>
+          </dl>
+          <div class="btn-row">
+            <button id="btn-auth-next" class="btn btn-primary" type="button">下一步：选包安装</button>
+            <button id="btn-auth-refresh" class="btn btn-secondary" type="button">静默续期</button>
+            <button id="btn-auth-logout" class="btn-link is-danger" type="button">退出登录</button>
+          </div>
+        </div>
+
+        <!-- Locked State -->
+        <div id="auth-locked-box" class="result-panel is-accent" hidden>
+          <div class="card-head">
+            <h3>解锁已保存的登录态</h3>
+            <span class="status-text is-warn">已锁定</span>
+          </div>
+          <p class="muted-line">输入本地保险库口令即可解封并静默续期。</p>
+          <form id="auth-unlock-form" class="form-stack" novalidate>
+            <label class="field">
+              <span>本地保险库口令</span>
+              <input id="auth-unlock-passphrase" type="password" autocomplete="off" placeholder="输入解锁口令">
+            </label>
+            <div class="btn-row">
+              <button id="btn-auth-unlock" class="btn btn-primary" type="submit">解锁并续期</button>
+              <button id="btn-auth-forget-locked" class="btn-link" type="button">清除并重登</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Login Form -->
+        <div id="auth-login-box" class="form-stack">
+          <fieldset class="inline-fieldset">
+            <legend>服务区域</legend>
+            <div class="radio-group">
+              <label class="radio-opt">
+                <input type="radio" name="auth-site" value="cn" checked>
+                <span>中国大陆</span>
+              </label>
+              <label class="radio-opt">
+                <input type="radio" name="auth-site" value="global">
+                <span>海外 Global</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <label class="checkbox-row">
+            <input id="chk-auth-persist" type="checkbox">
+            <span>跨重启记住登录（通过口令加密保存，约 30 天免重登）</span>
+          </label>
+
+          <div id="auth-passphrase-wrap" class="form-stack" hidden>
+            <label class="field">
+              <span>保险库口令（此口令直接保护你的调试签名私钥，至少 10 位或 4 词）</span>
+              <input id="auth-save-passphrase" type="password" autocomplete="new-password" placeholder="设置或输入保险库口令">
+            </label>
+            <div class="btn-row btn-row-tight">
+              <button id="btn-auth-enable-persist" class="btn btn-secondary btn-sm" type="button">确认口令并启用</button>
+              <span id="auth-persist-hint" class="status-text" aria-live="polite"></span>
+            </div>
+          </div>
+
+          <div id="auth-error" class="inline-error" hidden></div>
+
+          <p id="auth-ready-hint" class="muted-line" hidden>授权通道已就绪，点击下方按钮完成授权后将自动返回。</p>
+
+          <div class="btn-row">
+            <a id="btn-open-huawei-login" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              一键跳转华为账号授权 ↗
+            </a>
+            <button id="btn-demo-auth-complete" class="btn btn-secondary" type="button" hidden>
+              模拟完成授权
+            </button>
+            <button id="btn-auth-start" class="btn btn-primary" type="button">刷新授权链接</button>
+            <button id="btn-auth-skip-offline" class="btn btn-secondary" type="button">已有缓存，跳过</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 4: PICK, SIGN & INSTALL PLACEHOLDER OR LOCAL HAP -->
+      <article id="panel-install" class="card step-card" hidden>
+        <div class="step-head">
+          <div class="heading-with-info">
+            <h1>选择与签名安装</h1>
+            <button
+              class="info-btn"
+              type="button"
+              aria-label="了解更多"
+              aria-expanded="false"
+              aria-controls="popover-placeholder-hap"
+              aria-haspopup="dialog"
+            >
+              <span class="info-btn-circle" aria-hidden="true">i</span>
+            </button>
+          </div>
+          <span id="install-status-text" class="status-text">待选包</span>
+        </div>
+        <p class="step-lead">选择本机任意未签名 <code>.hap</code> 文件，或使用占位示例包验证流程。</p>
+
+        <!-- File Picker / Drop Zone -->
+        <div id="drop-zone" class="drop-zone">
+          <input id="hap-file-input" class="sr-only" type="file" accept=".hap">
+          <p class="drop-title">本地 <code>.hap</code> / 占位安装包选择器</p>
+          <p class="drop-sub">支持拖拽或文件选择 · 全程浏览器本地签名</p>
+          <div class="btn-row btn-row-center">
+            <button id="btn-pick-hap" class="btn btn-primary" type="button">选择 .hap 文件</button>
+          </div>
+          <!-- Demo Placeholder Presets (only visible in Demo Mode) -->
+          <div id="demo-hap-presets" class="demo-preset-row" hidden>
+            <span class="demo-preset-label">占位包：</span>
+            <button id="btn-demo-hap-placeholder" class="btn-subtle" type="button">占位示例包</button>
+            <button id="btn-demo-hap-third" class="btn-subtle" type="button">开源示例包</button>
+            <button id="btn-demo-hap-mismatch" class="btn-subtle" type="button">架构不匹配测试</button>
+          </div>
+        </div>
+
+        <div id="install-error" class="inline-error" hidden></div>
+
+        <!-- Inspected HAP Card -->
+        <div id="hap-inspect-card" class="result-panel" hidden>
+          <div class="card-head">
+            <h3 id="hap-app-name">-</h3>
+            <div class="meta-tags">
+              <span id="hap-version-badge" class="status-text is-accent">首次安装</span>
+              <span id="hap-abi-badge" class="status-text is-good">架构兼容</span>
+            </div>
+          </div>
+          <dl class="kv-grid">
+            <div><dt>文件名</dt><dd id="hap-filename" class="mono">-</dd></div>
+            <div><dt>应用包名</dt><dd id="hap-bundle" class="mono">-</dd></div>
+            <div><dt>待装版本</dt><dd id="hap-version">-</dd></div>
+            <div><dt>已装版本</dt><dd id="hap-existing-version">未安装</dd></div>
+            <div><dt>包体大小</dt><dd id="hap-size">-</dd></div>
+            <div><dt>目标 ABI</dt><dd id="hap-abi">-</dd></div>
+            <div class="kv-span-2"><dt>签名前 SHA-256</dt><dd id="hap-before-sha" class="mono break-all">-</dd></div>
+            <div class="kv-span-2"><dt>受限权限</dt><dd id="hap-acls" class="mono">无</dd></div>
+          </dl>
+
+          <div id="sign-progress-wrap" class="progress-wrap" hidden>
+            <div class="progress-head">
+              <span id="sign-progress-phase">准备签名…</span>
+              <strong id="sign-progress-pct" class="tabular">0%</strong>
+            </div>
+            <progress id="sign-progress-bar" class="progress-bar" max="100" value="0"></progress>
+          </div>
+
+          <div class="btn-row">
+            <button id="btn-sign-hap" class="btn btn-primary" type="button">本机签名</button>
+            <button id="btn-repick-hap" class="btn btn-secondary" type="button">重选</button>
+          </div>
+        </div>
+
+        <!-- Signed Artifact Comparison -->
+        <div id="hap-signed-card" class="result-panel is-accent" hidden>
+          <div class="card-head">
+            <h3>签名完成</h3>
+            <div class="meta-tags">
+              <span id="signed-cache-badge" class="status-text is-good" hidden>命中本地缓存</span>
+              <span id="signed-duration-badge" class="status-text tabular">- ms</span>
+            </div>
+          </div>
+          <dl class="kv-grid">
+            <div><dt>签名文件</dt><dd id="signed-filename" class="mono">-</dd></div>
+            <div><dt>签名后大小</dt><dd id="signed-size">-</dd></div>
+            <div class="kv-span-2"><dt>签名前 SHA-256</dt><dd id="signed-before-sha" class="mono break-all">-</dd></div>
+            <div class="kv-span-2"><dt>签名后 SHA-256</dt><dd id="signed-after-sha" class="mono break-all">-</dd></div>
+          </dl>
+          <div class="btn-row">
+            <button id="btn-install-hap" class="btn btn-primary" type="button">确认安装到本机</button>
+            <button id="btn-resign-hap" class="btn btn-secondary" type="button">重新签名</button>
+          </div>
+        </div>
+
+        <!-- Verified Install Receipt -->
+        <div id="hap-receipt-card" class="result-panel is-good" hidden>
+          <div class="card-head">
+            <h3>安装完成</h3>
+            <span id="receipt-sha-badge" class="status-text is-good">SHA-256 校验通过</span>
+          </div>
+          <dl class="kv-grid">
+            <div><dt>包名</dt><dd id="receipt-bundle" class="mono">-</dd></div>
+            <div><dt>确认版本</dt><dd id="receipt-version">-</dd></div>
+            <div><dt>入口</dt><dd id="receipt-ability" class="mono">-</dd></div>
+            <div><dt>状态</dt><dd id="receipt-launch-status">等待启动</dd></div>
+          </dl>
+          <div class="btn-row">
+            <button id="btn-launch-app" class="btn btn-primary" type="button">打开应用</button>
+            <button id="btn-install-another" class="btn btn-secondary" type="button">继续安装</button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Secondary Rail: Connected Device + Local Passphrase Vault -->
+    <aside class="sidebar-meta">
+      <!-- Connected Device Summary -->
+      <section id="sidebar-device-card" class="card" hidden>
+        <div class="card-head">
+          <h2>已连设备</h2>
+          <span class="status-text is-good">已认证</span>
+        </div>
+        <dl class="kv-list">
+          <div><dt>机型</dt><dd id="side-dev-model">-</dd></div>
+          <div><dt>系统</dt><dd id="side-dev-os">-</dd></div>
+          <div><dt>架构</dt><dd id="side-dev-abi">-</dd></div>
+          <div><dt>UDID</dt><dd id="side-dev-udid" class="mono">-</dd></div>
+        </dl>
+      </section>
+
+      <!-- Local Passphrase Vault -->
+      <section class="card vault-card" aria-labelledby="vault-title">
+        <div class="card-head">
+          <div class="heading-with-info">
+            <h2 id="vault-title">口令保险库</h2>
+            <button
+              class="info-btn"
+              type="button"
+              aria-label="了解更多"
+              aria-expanded="false"
+              aria-controls="popover-vault-port"
+              aria-haspopup="dialog"
+            >
+              <span class="info-btn-circle" aria-hidden="true">i</span>
+            </button>
+          </div>
+          <span id="vault-persist-state" class="status-text">仅本次会话</span>
+        </div>
+
+        <dl class="kv-list">
+          <div><dt>运行模式</dt><dd id="vault-mode-status">仅内存</dd></div>
+          <div><dt>HDC / 签名密钥</dt><dd id="vault-keys-status" class="mono">未生成</dd></div>
+          <div><dt>令牌 / 证书</dt><dd id="vault-auth-cert-status">未保存 · 未签发</dd></div>
+          <div><dt>缓存 / 持久存储</dt><dd id="vault-cache-persist-status">0 份 · 检测中</dd></div>
+        </dl>
+
+        <form id="vault-passphrase-form" class="form-stack vault-form" novalidate>
+          <label class="field">
+            <span id="vault-passphrase-label">此口令直接保护你的调试签名私钥（至少 10 位或 4 词）</span>
+            <input
+              id="vault-passphrase-input"
+              type="password"
+              autocomplete="off"
+              placeholder="输入 10 位以上口令或 4 个词"
+            >
+          </label>
+          <div id="vault-passphrase-error" class="inline-error" hidden></div>
+          <div class="btn-row">
+            <button id="btn-vault-unlock" class="btn btn-primary btn-sm" type="submit">启用口令持久化</button>
+            <button id="btn-vault-lock" class="btn btn-secondary btn-sm" type="button" hidden>立即锁定</button>
+          </div>
+        </form>
+
+        <div class="vault-links">
+          <button id="btn-vault-logout" class="btn-link" type="button">退出登录</button>
+          <button id="btn-vault-wipe-open" class="btn-link is-danger" type="button">彻底抹除</button>
+        </div>
+
+        <div id="vault-wipe-confirm" class="wipe-confirm" hidden>
+          <p class="wipe-warn-text">将清除本机私钥、令牌、证书与缓存；若清除远端证书，已装应用无法原地更新。请在系统开发者选项一并撤销无线调试授权。</p>
+          <label class="checkbox-row">
+            <input id="chk-wipe-remote-cert" type="checkbox">
+            <span>同时删除华为远端调试证书</span>
+          </label>
+          <div class="btn-row">
+            <button id="btn-vault-wipe-confirm" class="btn btn-danger btn-sm" type="button">确认抹除</button>
+            <button id="btn-vault-wipe-cancel" class="btn-link" type="button">取消</button>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Accessible (i) Info Popovers (4 items) -->
+  <div id="info-backdrop" class="info-backdrop" hidden></div>
+
+  <div
+    id="popover-hdc-trust"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-hdc-trust-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-hdc-trust-title" class="info-popover-title">无线调试信任确认</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p>在手机「设置 → 系统 → 开发者选项 → 无线调试」开启开关，并填入显示的 5 位端口号（连接其他设备可填 <code>IP:端口</code>）。</p>
+      <p>首次握手时系统会弹出调试信任提示（名称 <code>ShellBroker_Web</code>），点击「信任」后浏览器会使用本地不可导出私钥完成认证。</p>
+      <p>日后可在系统无线调试设置中随时撤销此授权。</p>
+    </div>
+  </div>
+
+  <div
+    id="popover-huawei-auth"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-huawei-auth-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-huawei-auth-title" class="info-popover-title">华为开发者一次登录与系统授权</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p>仅在首次签发调试证书或新包名 Profile 时需要登录华为开发者账号，所有请求由本机桥接直连华为官方接口，不经由第三方中转。</p>
+      <p>手机浏览器原生支持账号密码自动填充与短信验证码，无需切换电脑版；点击「允许」后会自动跳回本页。</p>
+      <p>勾选跨重启记住登录并设置保险库口令后，约 30 天内可静默续期免重登。</p>
+    </div>
+  </div>
+
+  <div
+    id="popover-vault-port"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-vault-port-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-vault-port-title" class="info-popover-title">跨重启口令保险库与共享端口</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p><code>127.0.0.1:41761</code> 是共享本地端口而非应用私有沙箱，因此 IndexedDB 绝不存放裸私钥句柄。</p>
+      <p>默认仅在当前页面内存运行，关闭即清空；设置至少 10 位口令后，私钥、令牌与 Profile 会以 <code>PBKDF2 + AES-GCM</code> 密文封装保存。</p>
+      <p>建议在首次签发证书前设置口令：清除浏览器数据会导致私钥丢失，后续原地更新已装应用会触发签名冲突 <code>9568332</code>。</p>
+    </div>
+  </div>
+
+  <div
+    id="popover-placeholder-hap"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-placeholder-hap-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-placeholder-hap-title" class="info-popover-title">占位安装包说明</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p>当前仅发布网页配对与自签名控制台，暂不随页发布未公开的应用成品安装包。</p>
+      <p>你可以选择手机里任意未签名 <code>.hap</code> 进行解析、签名与无线安装，或在演练模式用内置占位示例包体验完整流程。</p>
+      <p>命中本地缓存 Profile 时，后续更新可离线完成签名且无需重复请求华为接口。</p>
+    </div>
+  </div>
+</body>
+</html>

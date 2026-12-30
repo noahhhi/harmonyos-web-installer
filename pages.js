@@ -1,0 +1,205 @@
+/**
+ * GitHub Pages Landing Helper (Zero network requests — strictly compliant with CSP default-src 'none').
+ * NEVER fetches http://127.0.0.1:41761 in the background (avoids Chrome 144 LNA prompt).
+ */
+
+import { initInfoPopovers, initThemeSelector } from './info_popover.js';
+
+const SHA256_RE = /^[a-f0-9]{64}$/i;
+
+export function isValidHttpsReleaseUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || /['"\s]/.test(clean)) return false;
+  let parsed;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    return false;
+  }
+  return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+}
+
+/**
+ * Builds the HiSH QEMU bootstrap command safely:
+ * - Returns '' when baseUrl is unset or not a valid https:// URL.
+ * - With a valid 64-hex SHA-256 pin: verifies hash strictly before chmod +x and execution.
+ * - Without a SHA-256 pin: download + print sha256sum ONLY (NEVER executes unverified binary).
+ */
+export function buildBootstrapCommand(baseUrl, sha256 = '') {
+  if (!isValidHttpsReleaseUrl(baseUrl)) {
+    return '';
+  }
+  const cleanBase = String(baseUrl).trim().replace(/\/+$/, '');
+  const binaryUrl = `${cleanBase}/sb-bridge-linux-arm64`;
+  const cleanSha = String(sha256 || '').trim().toLowerCase();
+  if (SHA256_RE.test(cleanSha)) {
+    return `wget -O sb-bridge '${binaryUrl}' && echo '${cleanSha}  sb-bridge' | sha256sum -c - && chmod +x sb-bridge && ./sb-bridge`;
+  }
+  return `wget -O sb-bridge '${binaryUrl}' && sha256sum sb-bridge`;
+}
+
+function copyTextFallback(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.className = 'sr-only';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(area);
+  return ok;
+}
+
+function initPages() {
+  if (typeof document === 'undefined') return;
+
+  initThemeSelector(document);
+  initInfoPopovers(document);
+
+  const root = document.getElementById('pages-root');
+  if (!root) return;
+
+  // Collapsible HiSH fallback section (collapsed by default)
+  const toggleHishBtn = document.getElementById('btn-toggle-hish');
+  const hishBody = document.getElementById('hish-fallback-body');
+  if (toggleHishBtn && hishBody) {
+    toggleHishBtn.addEventListener('click', () => {
+      const willOpen = hishBody.hidden;
+      hishBody.hidden = !willOpen;
+      toggleHishBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      toggleHishBtn.textContent = willOpen ? '收起步骤' : '展开步骤';
+    });
+  }
+
+  const rawDefaultBase = (root.getAttribute('data-release-base-url') || '').trim();
+  const defaultBaseUrl = isValidHttpsReleaseUrl(rawDefaultBase) ? rawDefaultBase : '';
+  const rawDefaultSha = (root.getAttribute('data-bridge-sha256') || '').trim();
+  const defaultSha256 = SHA256_RE.test(rawDefaultSha) ? rawDefaultSha.toLowerCase() : '';
+
+  const placeholderWrapEl = document.getElementById('cmd-placeholder-wrap');
+  const cmdReadyWrapEl = document.getElementById('cmd-ready-wrap');
+  const unpinnedWarningEl = document.getElementById('unpinned-sha-warning');
+  const cmdEl = document.getElementById('bootstrap-cmd');
+  const shaDisplayEl = document.getElementById('sha-display');
+  const shaStatusEl = document.getElementById('sha-status');
+  const inputBaseUrl = document.getElementById('input-base-url');
+  const inputSha256 = document.getElementById('input-sha256');
+  const configErrorEl = document.getElementById('config-error');
+  const copyBtn = document.getElementById('btn-copy-cmd');
+  const copyFeedback = document.getElementById('copy-feedback');
+  const applyBtn = document.getElementById('btn-apply-config');
+  const resetBtn = document.getElementById('btn-reset-config');
+
+  let currentBaseUrl = defaultBaseUrl;
+  let currentSha256 = defaultSha256;
+  let currentCommand = '';
+
+  function setConfigError(msg) {
+    if (!configErrorEl) return;
+    configErrorEl.hidden = !msg;
+    configErrorEl.textContent = msg || '';
+  }
+
+  function renderCommand() {
+    const hasUrl = isValidHttpsReleaseUrl(currentBaseUrl);
+    const validSha = SHA256_RE.test(currentSha256.trim());
+    currentCommand = hasUrl ? buildBootstrapCommand(currentBaseUrl, currentSha256) : '';
+
+    if (placeholderWrapEl) placeholderWrapEl.hidden = hasUrl;
+    if (cmdReadyWrapEl) cmdReadyWrapEl.hidden = !hasUrl;
+    if (unpinnedWarningEl) unpinnedWarningEl.hidden = !hasUrl || validSha;
+    if (cmdEl) cmdEl.textContent = currentCommand;
+
+    if (shaDisplayEl) {
+      shaDisplayEl.textContent = validSha
+        ? currentSha256.trim().toLowerCase()
+        : '未固定（仅下载并打印 sha256sum）';
+    }
+    if (shaStatusEl) {
+      if (!hasUrl) {
+        shaStatusEl.textContent = '仅网页配对模式';
+        shaStatusEl.className = 'status-tag';
+      } else if (validSha) {
+        shaStatusEl.textContent = 'SHA-256 强制校验';
+        shaStatusEl.className = 'status-tag is-good';
+      } else {
+        shaStatusEl.textContent = '仅下载校验';
+        shaStatusEl.className = 'status-tag';
+      }
+    }
+  }
+
+  if (inputBaseUrl) inputBaseUrl.value = defaultBaseUrl;
+  if (inputSha256) inputSha256.value = defaultSha256;
+  renderCommand();
+
+  if (applyBtn) {
+    applyBtn.addEventListener('click', () => {
+      const nextUrl = (inputBaseUrl?.value || '').trim();
+      const nextSha = (inputSha256?.value || '').trim();
+
+      if (!nextUrl) {
+        setConfigError('请填写可信的 https:// 发布基础 URL。');
+        return;
+      }
+      if (!isValidHttpsReleaseUrl(nextUrl)) {
+        setConfigError('仅允许 https:// 地址，且不可包含空格或引号。');
+        return;
+      }
+      if (nextSha && !SHA256_RE.test(nextSha)) {
+        setConfigError('SHA-256 必须为 64 位十六进制字符（或留空）。');
+        return;
+      }
+      setConfigError('');
+      currentBaseUrl = nextUrl;
+      currentSha256 = nextSha.toLowerCase();
+      renderCommand();
+      if (copyFeedback) {
+        copyFeedback.textContent = currentSha256 ? '已更新校验启动命令' : '已更新下载校验命令';
+      }
+    });
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      setConfigError('');
+      currentBaseUrl = defaultBaseUrl;
+      currentSha256 = defaultSha256;
+      if (inputBaseUrl) inputBaseUrl.value = defaultBaseUrl;
+      if (inputSha256) inputSha256.value = defaultSha256;
+      renderCommand();
+      if (copyFeedback) copyFeedback.textContent = '';
+    });
+  }
+
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      if (!currentCommand) return;
+      let copied = false;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(currentCommand);
+          copied = true;
+        } catch {
+          copied = copyTextFallback(currentCommand);
+        }
+      } else {
+        copied = copyTextFallback(currentCommand);
+      }
+      if (copyFeedback) {
+        copyFeedback.textContent = copied
+          ? SHA256_RE.test(currentSha256)
+            ? '已复制，前往终端粘贴运行'
+            : '已复制，核对 SHA-256 后再运行'
+          : '请长按命令框手动复制';
+      }
+    });
+  }
+}
+
+initPages();
