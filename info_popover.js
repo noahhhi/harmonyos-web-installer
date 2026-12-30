@@ -4,6 +4,118 @@
  */
 
 export const THEME_MODES = ['auto', 'light', 'dark'];
+export const OFFICIAL_PAGES_HOST = 'noahhhi.github.io';
+export const OFFICIAL_LOOPBACK_HOST = '127.0.0.1';
+export const OFFICIAL_LOOPBACK_PORT = '41761';
+
+/**
+ * Classifies the current browser origin against the official GitHub Pages origin
+ * (https://noahhhi.github.io) and official local console loopback (http://127.0.0.1:41761).
+ * Strictly rejects lookalike subdomains, wrong schemes, and cloned third-party domains.
+ */
+export function classifyPageOrigin(loc = globalThis.location) {
+  let protocol = '';
+  let hostname = '';
+  let port = '';
+
+  try {
+    if (typeof loc === 'string') {
+      const parsed = new URL(loc);
+      protocol = parsed.protocol.toLowerCase();
+      hostname = parsed.hostname.toLowerCase();
+      port = parsed.port || '';
+    } else if (loc && typeof loc === 'object') {
+      protocol = String(loc.protocol || '').toLowerCase();
+      hostname = String(loc.hostname || '').toLowerCase();
+      port = String(loc.port || '');
+    }
+  } catch {
+    protocol = '';
+    hostname = '';
+    port = '';
+  }
+
+  if (
+    protocol === 'https:' &&
+    hostname === OFFICIAL_PAGES_HOST &&
+    (!port || port === '443')
+  ) {
+    return {
+      trusted: true,
+      kind: 'official-pages',
+      tone: 'good',
+      hostLabel: OFFICIAL_PAGES_HOST,
+      statusText: `官方静态页 · ${OFFICIAL_PAGES_HOST}`,
+    };
+  }
+
+  if (
+    protocol === 'http:' &&
+    hostname === OFFICIAL_LOOPBACK_HOST &&
+    port === OFFICIAL_LOOPBACK_PORT
+  ) {
+    return {
+      trusted: true,
+      kind: 'official-loopback',
+      tone: 'good',
+      hostLabel: `${OFFICIAL_LOOPBACK_HOST}:${OFFICIAL_LOOPBACK_PORT}`,
+      statusText: `本机控制台 · ${OFFICIAL_LOOPBACK_HOST}:${OFFICIAL_LOOPBACK_PORT}`,
+    };
+  }
+
+  if (
+    protocol === 'http:' &&
+    (hostname === OFFICIAL_LOOPBACK_HOST || hostname === 'localhost')
+  ) {
+    const label = port ? `${hostname}:${port}` : hostname;
+    return {
+      trusted: false,
+      kind: 'loopback-nonstandard',
+      tone: 'warn',
+      hostLabel: label,
+      statusText: `本机非默认端口（${label}）· 请确认由本机终端启动`,
+    };
+  }
+
+  if (protocol === 'file:') {
+    return {
+      trusted: false,
+      kind: 'local-file',
+      tone: 'warn',
+      hostLabel: '本地文件',
+      statusText: '本地文件预览 · 切勿在陌生域名配对或输入口令',
+    };
+  }
+
+  const hostLabel = hostname || '未知来源';
+  return {
+    trusted: false,
+    kind: 'untrusted',
+    tone: 'danger',
+    hostLabel,
+    statusText: `非官方域名（${hostLabel}）· 谨防钓鱼克隆，切勿配对或输入口令`,
+  };
+}
+
+/**
+ * Updates the subtle anti-phishing verified-origin indicator in index.html & app.html.
+ * Uses strictly textContent + className (zero innerHTML, zero inline styles).
+ */
+export function initOriginGuard(doc = globalThis.document, loc = globalThis.location) {
+  const info = classifyPageOrigin(loc);
+  if (!doc) return info;
+  const container = doc.getElementById('origin-guard');
+  const textEl = doc.getElementById('origin-guard-text');
+  if (container) {
+    container.className = `origin-guard is-${info.tone}`;
+    container.setAttribute('data-origin-kind', info.kind);
+    container.setAttribute('data-origin-trusted', info.trusted ? 'true' : 'false');
+  }
+  if (textEl) {
+    textEl.textContent = info.statusText;
+  }
+  return info;
+}
 
 /**
  * Applies theme mode strictly in memory (zero localStorage/sessionStorage).

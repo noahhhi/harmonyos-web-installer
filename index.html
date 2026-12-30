@@ -37,43 +37,93 @@
     data-release-base-url=""
     data-bridge-sha256=""
   >
-    <!-- Primary Surface: Direct Web Pairing & Local Signing -->
+    <!-- Subtle Anti-Phishing Origin Guard -->
+    <div id="origin-guard" class="origin-guard is-warn" role="region" aria-label="来源安全核验">
+      <span class="origin-guard-dot" aria-hidden="true"></span>
+      <span id="origin-guard-text" class="origin-guard-text">核对地址栏为 noahhhi.github.io 或 http://127.0.0.1:41761/</span>
+      <button
+        class="info-btn"
+        type="button"
+        aria-label="了解更多"
+        aria-expanded="false"
+        aria-controls="popover-origin-security"
+        aria-haspopup="dialog"
+      >
+        <span class="info-btn-circle" aria-hidden="true">i</span>
+      </button>
+    </div>
+
+    <!-- Primary Surface: Zero-Command 3-Step Tap-Tap-Tap Entry -->
     <section class="card card-hero" aria-labelledby="hero-title">
       <div class="hero-main">
         <h1 id="hero-title">HarmonyOS 无线调试网页配对与自签名安装台</h1>
         <p class="hero-lead">
-          直连本机控制台完成无线调试配对、华为开发者登录与本地 <code>.hap</code> 签名安装，凭证与私钥全部留在本机。
+          三步完成无线调试配对、华为开发者登录与本地 <code>.hap</code> 签名安装，私钥与令牌全部留在本机。
         </p>
         <div class="hero-actions">
           <a id="btn-open-console" class="btn btn-primary" href="http://127.0.0.1:41761/">
-            打开本机配对台
+            打开本机安装台
           </a>
           <a id="btn-open-demo" class="btn btn-secondary" href="./app.html?demo=1">
-            离线交互体验
+            离线试玩
           </a>
         </div>
       </div>
 
-      <ol class="flow-list" aria-label="配对与安装流程">
+      <ol class="flow-list" aria-label="三步快速进入流程">
         <li class="flow-item">
           <span class="flow-num">1</span>
-          <div>
-            <h2>本机配对</h2>
-            <p>核对 6 位配对码后进入同源控制台 <code>127.0.0.1:41761</code>。</p>
+          <div class="flow-body">
+            <div class="heading-with-info">
+              <h2>安装配套终端</h2>
+              <button
+                class="info-btn"
+                type="button"
+                aria-label="了解更多"
+                aria-expanded="false"
+                aria-controls="popover-companion-terminal"
+                aria-haspopup="dialog"
+              >
+                <span class="info-btn-circle" aria-hidden="true">i</span>
+              </button>
+            </div>
+            <p>即将上架应用市场的开源终端，内置本机通道，免输命令。</p>
+            <div class="flow-inline-actions">
+              <button id="btn-companion-appgallery" class="btn btn-secondary btn-sm flow-slot-btn" type="button" disabled>
+                应用市场入口（即将上架）
+              </button>
+            </div>
           </div>
         </li>
         <li class="flow-item">
           <span class="flow-num">2</span>
-          <div>
-            <h2>无线调试与一次登录</h2>
-            <p>输入 5 位无线调试端口，登录华为开发者账号申请调试证书。</p>
+          <div class="flow-body">
+            <div class="heading-with-info">
+              <h2>开启开发者模式与无线调试</h2>
+              <button
+                class="info-btn"
+                type="button"
+                aria-label="了解更多"
+                aria-expanded="false"
+                aria-controls="popover-dev-wireless"
+                aria-haspopup="dialog"
+              >
+                <span class="info-btn-circle" aria-hidden="true">i</span>
+              </button>
+            </div>
+            <p>打开「设置 → 系统 → 开发者选项 → 无线调试」，记下 5 位端口。</p>
           </div>
         </li>
         <li class="flow-item">
           <span class="flow-num">3</span>
-          <div>
-            <h2>本地签名并安装</h2>
-            <p>选择任意未签名 <code>.hap</code> 或占位示例包，浏览器本地签名并无线安装。</p>
+          <div class="flow-body">
+            <h2>一键进入本机安装台</h2>
+            <p>同源直连 <code>127.0.0.1:41761</code> 配对签名，或先离线试玩。</p>
+            <div class="flow-inline-actions">
+              <a class="flow-link" href="http://127.0.0.1:41761/">打开本机安装台</a>
+              <span class="flow-sep" aria-hidden="true">·</span>
+              <a class="flow-link" href="./app.html?demo=1">离线试玩</a>
+            </div>
           </div>
         </li>
       </ol>
@@ -84,7 +134,7 @@
       <div class="fallback-head">
         <div class="fallback-head-copy">
           <div class="heading-with-info">
-            <h2 id="fallback-title">无本机桥接时（最后手段：HiSH）</h2>
+            <h2 id="fallback-title">无配套终端时（极端兜底：HiSH）</h2>
             <button
               class="info-btn"
               type="button"
@@ -96,7 +146,7 @@
               <span class="info-btn-circle" aria-hidden="true">i</span>
             </button>
           </div>
-          <p class="fallback-sub">已有本机桥接时无需安装额外软件；仅首次冷启动无桥接时展开此项。</p>
+          <p class="fallback-sub">已有配套终端或本机桥接时无需展开；仅极端无桥接冷启动时作为临时兜底。</p>
         </div>
         <button
           id="btn-toggle-hish"
@@ -211,13 +261,70 @@
   <footer class="container site-footer">
     <p>
       仅发布网页配对与自签名控制台 · 纯静态零外链 ·
-      <a href="http://127.0.0.1:41761/">本机配对台</a> ·
-      <a href="./app.html?demo=1">离线体验</a>
+      <a href="http://127.0.0.1:41761/">打开本机安装台</a> ·
+      <a href="./app.html?demo=1">离线试玩</a>
     </p>
   </footer>
 
   <!-- Accessible (i) Info Popovers -->
   <div id="info-backdrop" class="info-backdrop" hidden></div>
+
+  <div
+    id="popover-origin-security"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-origin-security-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-origin-security-title" class="info-popover-title">防钓鱼与开源安全提示</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p>确认终端配对码或输入口令保险库密码前，请先核对浏览器地址栏仅为官方 GitHub Pages（<code>https://noahhhi.github.io</code>）或本机回环地址（<code>http://127.0.0.1:41761/</code>）。</p>
+      <p>切勿信任任何非官方域名上的克隆页、镜像站或第三方转发页，也不要在陌生域名下确认配对或输入口令。</p>
+      <p>本页采用纯静态开源代码与严格内容安全策略（CSP），零外链脚本，所有密钥与令牌均留在本机。</p>
+    </div>
+  </div>
+
+  <div
+    id="popover-companion-terminal"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-companion-terminal-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-companion-terminal-title" class="info-popover-title">未来配套开源终端（libghostty-vt）</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p>即将上架华为应用市场的配套终端基于开源 <code>libghostty-vt</code> 内核，内置标准开发预览浏览器与本地回环通道。</p>
+      <p>安装后无需手敲命令行、无需配置 HiSH 虚拟机，点按即可在同一界面完成配对、登录与本地签名。</p>
+      <p>本页面仅提供网页配对与自签名控制台，不随页分发未上架应用二进制。</p>
+    </div>
+  </div>
+
+  <div
+    id="popover-dev-wireless"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-dev-wireless-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-dev-wireless-title" class="info-popover-title">开启开发者模式与无线调试</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p>若未显示「开发者选项」，请先前往 <strong>设置 → 关于本机</strong> 连续点击「软件版本」7 次开启开发者模式。</p>
+      <p>随后在 <strong>设置 → 系统 → 开发者选项 → 无线调试</strong> 打开开关，记下页面显示的 5 位端口号。</p>
+      <p>首次连接时请在系统弹窗点击「信任」，日后可随时在同一页面撤销无线调试授权。</p>
+    </div>
+  </div>
 
   <div
     id="popover-why-hish"

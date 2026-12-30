@@ -5,12 +5,14 @@
 
 import { createVault } from './vault.js';
 import { loadSigner } from './signer_loader.js';
-import { initInfoPopovers, initThemeSelector } from './info_popover.js';
+import { initInfoPopovers, initOriginGuard, initThemeSelector } from './info_popover.js';
 import {
+  HUAWEI_VERIFIED_ENROLLMENT_URL,
   InstallerController,
   createDemoHapFile,
   createDemoTransport,
   createLiveTransport,
+  isValidHuaweiEnrollmentUrl,
   isValidHuaweiLoginUrl,
 } from './state_machine.js';
 
@@ -49,11 +51,452 @@ function getSelectedAuthSite() {
   return checked && checked.value === 'global' ? 'global' : 'cn';
 }
 
+export function renderQuotaRecovery(elements, quotaRecovery, { doc = globalThis.document, onDelete, prevKey = '' } = {}) {
+  const { box, title, count, hint, list, empty } = elements || {};
+  if (!box) return '';
+  if (!quotaRecovery) {
+    box.hidden = true;
+    if (list) {
+      list.hidden = true;
+      if (typeof list.replaceChildren === 'function') {
+        list.replaceChildren();
+      } else {
+        while (list.firstChild) list.removeChild(list.firstChild);
+      }
+    }
+    if (empty) {
+      empty.hidden = true;
+      empty.textContent = '';
+    }
+    return '';
+  }
+
+  const isCert = quotaRecovery.kind === 'cert';
+  const rawCandidates = Array.isArray(quotaRecovery.candidates) ? quotaRecovery.candidates : [];
+  const candidates = isCert
+    ? rawCandidates.filter((c) => c && c.id && String(c.certName || '').startsWith('SBWeb_'))
+    : rawCandidates.filter((c) => c && c.id);
+  const deletingId = String(quotaRecovery.deletingId || '');
+
+  box.hidden = false;
+  if (title) {
+    title.textContent = isCert ? '证书配额已满' : 'Profile 配额已满';
+  }
+  if (count) {
+    count.textContent = candidates.length > 0 ? `${candidates.length} 条可清理` : '需手动清理';
+  }
+
+  const nextKey = JSON.stringify({
+    kind: quotaRecovery.kind,
+    teamId: quotaRecovery.teamId || '',
+    deletingId,
+    candidates: candidates.map((c) => [c.id, c.certName || c.provisionName || '', c.packageName || '']),
+  });
+
+  if (candidates.length === 0) {
+    if (hint) {
+      hint.hidden = true;
+    }
+    if (list) {
+      list.hidden = true;
+      if (typeof list.replaceChildren === 'function') {
+        list.replaceChildren();
+      } else {
+        while (list.firstChild) list.removeChild(list.firstChild);
+      }
+    }
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = isCert
+        ? '未发现可清理的 SBWeb 证书，请前往华为 AGC 开发者后台手动删除闲置调试证书后重试。'
+        : '未获取到可清理的 Profile，请前往华为 AGC 开发者后台手动删除闲置 Profile 后重试。';
+    }
+    return nextKey;
+  }
+
+  const allSbWeb = isCert || candidates.every((c) => String(c.provisionName || '').startsWith('SBWeb_'));
+  if (hint) {
+    hint.hidden = false;
+    hint.textContent = allSbWeb ? '可删除一条旧的 SBWeb 记录后重试' : '可删除一条旧的调试 Profile 后重试';
+  }
+  if (empty) {
+    empty.hidden = true;
+    empty.textContent = '';
+  }
+  if (list) {
+    list.hidden = false;
+    if (nextKey !== prevKey && doc) {
+      const items = [];
+      for (const cand of candidates) {
+        const li = doc.createElement('li');
+        li.className = 'quota-recovery-item';
+
+        const meta = doc.createElement('div');
+        meta.className = 'quota-recovery-meta';
+
+        const displayName = isCert ? cand.certName || cand.id : cand.provisionName || cand.id;
+        const nameEl = doc.createElement('span');
+        nameEl.className = 'quota-recovery-name mono';
+        nameEl.textContent = displayName;
+        meta.appendChild(nameEl);
+
+        if (!isCert && cand.packageName) {
+          const pkgEl = doc.createElement('span');
+          pkgEl.className = 'quota-recovery-sub mono';
+          pkgEl.textContent = cand.packageName;
+          meta.appendChild(pkgEl);
+        }
+
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-danger btn-sm quota-delete-btn';
+        btn.disabled = Boolean(deletingId);
+        btn.textContent = deletingId === cand.id ? '删除中…' : '删除并重试';
+        btn.setAttribute('aria-label', `删除 ${displayName} 并重试`);
+        btn.setAttribute('data-candidate-id', cand.id);
+        btn.addEventListener('click', () => {
+          if (typeof onDelete === 'function') {
+            onDelete(cand.id);
+          }
+        });
+
+        li.appendChild(meta);
+        li.appendChild(btn);
+        items.push(li);
+      }
+
+      if (typeof list.replaceChildren === 'function') {
+        list.replaceChildren(...items);
+      } else {
+        while (list.firstChild) list.removeChild(list.firstChild);
+        for (const item of items) list.appendChild(item);
+      }
+    }
+  }
+
+  return nextKey;
+}
+
+/**
+ * Renders the crisp Rosé Pine ordinary-account verification guidance callout (Step 3 / Step 4).
+ * Uses strictly allowlisted verified/enrollment HTTPS URL and zero innerHTML.
+ */
+export function renderDeveloperVerifyCallout(elements, authState) {
+  const { box, enrollLink, refreshBtn } = elements || {};
+  if (!box) return false;
+  const shouldShow = Boolean(
+    authState && (authState.realName === false || authState.needsDeveloperVerification)
+  );
+  box.hidden = !shouldShow;
+  if (!shouldShow) return false;
+
+  const targetUrl = isValidHuaweiEnrollmentUrl(authState.enrollmentUrl)
+    ? authState.enrollmentUrl
+    : HUAWEI_VERIFIED_ENROLLMENT_URL;
+  if (enrollLink) {
+    enrollLink.href = targetUrl;
+  }
+  if (refreshBtn) {
+    refreshBtn.disabled = false;
+  }
+  return true;
+}
+
+/**
+ * Renders cached .cer / .p7b Profile expiry badge & <14d renewal / expired-cert reissue prompt in Step 4.
+ * When signingExpiry.canReuseCert === false (or certNotReusable === true), NEVER displays same-key renewal copy.
+ */
+export function renderProfileExpiryUi(
+  elements,
+  profileExpiry,
+  { busy = false, certNotReusable = false } = {}
+) {
+  const { badge, signedBadge, renewalBox, renewalText, renewBtn } = elements || {};
+  const hasBadge = Boolean(profileExpiry && profileExpiry.badgeText);
+
+  if (badge) {
+    badge.hidden = !hasBadge;
+    if (hasBadge) {
+      setStatus(badge, profileExpiry.badgeText, profileExpiry.tone || '');
+    } else {
+      badge.textContent = '';
+    }
+  }
+  if (signedBadge) {
+    signedBadge.hidden = !hasBadge;
+    if (hasBadge) {
+      setStatus(signedBadge, profileExpiry.badgeText, profileExpiry.tone || '');
+    } else {
+      signedBadge.textContent = '';
+    }
+  }
+
+  const showCertNotReusable = Boolean(certNotReusable);
+  const showRenewal = showCertNotReusable || Boolean(profileExpiry && profileExpiry.needsRenewal);
+  if (!showRenewal) {
+    if (renewalBox) {
+      renewalBox.hidden = true;
+    }
+    return false;
+  }
+
+  const canReuseCert = !showCertNotReusable && Boolean(profileExpiry && profileExpiry.canReuseCert);
+  if (renewalBox) {
+    renewalBox.hidden = false;
+    renewalBox.className =
+      !canReuseCert || profileExpiry?.isExpired
+        ? 'inline-callout is-danger'
+        : 'inline-callout is-warn';
+  }
+  if (renewalText) {
+    if (showCertNotReusable) {
+      renewalText.textContent =
+        '原调试证书已失效或不存在，无法保留原密钥续签；需重新签发新证书（后续更新同包名应用可能需要先卸载旧版）。';
+    } else if (!canReuseCert) {
+      renewalText.textContent =
+        '当前调试证书已过期，需重新签发新证书（后续更新同包名应用可能需要先卸载旧版）。';
+    } else if (profileExpiry.isExpired) {
+      renewalText.textContent =
+        '当前调试 Profile 已过期，点击下方续签将保留原密钥与证书，已装应用数据不丢失。';
+    } else if (profileExpiry.remainingDays < 1) {
+      renewalText.textContent =
+        '当前调试 Profile 有效期不足 1 天，建议立即续签（保留原密钥与证书）。';
+    } else {
+      renewalText.textContent = `当前调试 Profile 仅剩 ${profileExpiry.remainingDays} 天，建议提前续签（保留原密钥与证书）。`;
+    }
+  }
+  if (renewBtn) {
+    renewBtn.disabled = Boolean(busy);
+    renewBtn.textContent = canReuseCert
+      ? '续签 Profile（保留原密钥，应用数据不丢失）'
+      : '重新签发证书并签名';
+    renewBtn.setAttribute?.('data-renew-action', canReuseCert ? 'renew-profile' : 'reissue-cert');
+  }
+  return true;
+}
+
+/**
+ * Manages auth & reauth polling timers plus pending stateId storage with strict
+ * per-timer / per-stateId ownership guards so an older stale poll response can
+ * NEVER cancel a newer auth's timer or delete a newer persisted stateId.
+ */
+export function createAuthPollManager({
+  getController,
+  storage = typeof globalThis.sessionStorage !== 'undefined' ? globalThis.sessionStorage : null,
+  setIntervalFn = (...args) => globalThis.setInterval(...args),
+  clearIntervalFn = (id) => globalThis.clearInterval(id),
+  pollMs = POLL_MS,
+  pendingAuthKey = PENDING_AUTH_KEY,
+} = {}) {
+  let authPollTimer = null;
+  let reauthPollTimer = null;
+
+  function getPendingStateId() {
+    try {
+      return storage?.getItem(pendingAuthKey) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function setPendingStateId(stateId) {
+    if (!stateId) return;
+    try {
+      storage?.setItem(pendingAuthKey, stateId);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function clearPendingAuthStorage(expectedStateId = '') {
+    try {
+      if (!storage) return false;
+      if (expectedStateId) {
+        if (storage.getItem(pendingAuthKey) !== expectedStateId) {
+          return false;
+        }
+      }
+      storage.removeItem(pendingAuthKey);
+      return true;
+    } catch {
+      // ignore storage errors
+      return false;
+    }
+  }
+
+  function clearPendingAuthStorageIfMatches(expectedStateId) {
+    if (!expectedStateId) return false;
+    return clearPendingAuthStorage(expectedStateId);
+  }
+
+  function stopTimer(name) {
+    if (name === 'auth' && authPollTimer !== null) {
+      clearIntervalFn(authPollTimer);
+      authPollTimer = null;
+    }
+    if (name === 'reauth' && reauthPollTimer !== null) {
+      clearIntervalFn(reauthPollTimer);
+      reauthPollTimer = null;
+    }
+  }
+
+  function stopTimerIfCurrent(name, expectedTimer) {
+    if (expectedTimer === null || expectedTimer === undefined) return false;
+    if (name === 'auth' && authPollTimer === expectedTimer) {
+      clearIntervalFn(authPollTimer);
+      authPollTimer = null;
+      return true;
+    }
+    if (name === 'reauth' && reauthPollTimer === expectedTimer) {
+      clearIntervalFn(reauthPollTimer);
+      reauthPollTimer = null;
+      return true;
+    }
+    return false;
+  }
+
+  function stopAuthTimers() {
+    stopTimer('auth');
+    stopTimer('reauth');
+  }
+
+  function startAuthPolling(explicitStateId = '', { reauth = false } = {}) {
+    const currentCtrl = getController?.();
+    if (reauth) {
+      stopTimer('reauth');
+      const activeStateId = explicitStateId || currentCtrl?.state?.auth?.reauthStateId || '';
+      let timerRef = null;
+      timerRef = setIntervalFn(async () => {
+        const myTimer = timerRef;
+        const myStateId = activeStateId;
+        try {
+          if (reauthPollTimer !== myTimer) {
+            return;
+          }
+          const ctrl = getController?.();
+          if (!ctrl || ctrl.state.auth.status !== 'authorized' || !ctrl.state.auth.reauthStateId) {
+            stopTimerIfCurrent('reauth', myTimer);
+            return;
+          }
+          const res = await ctrl.pollReauthOnce(myStateId);
+          if (
+            res.status === 'authorized' ||
+            res.status === 'expired' ||
+            res.status === 'error' ||
+            res.cancelled ||
+            res.stale
+          ) {
+            stopTimerIfCurrent('reauth', myTimer);
+            clearPendingAuthStorageIfMatches(myStateId);
+          }
+        } catch {
+          // keep polling until expiry
+        }
+      }, pollMs);
+      reauthPollTimer = timerRef;
+      return timerRef;
+    }
+
+    stopTimer('auth');
+    const activeStateId = explicitStateId || currentCtrl?.state?.auth?.stateId || '';
+    let timerRef = null;
+    timerRef = setIntervalFn(async () => {
+      const myTimer = timerRef;
+      const myStateId = activeStateId;
+      try {
+        if (authPollTimer !== myTimer) {
+          return;
+        }
+        const ctrl = getController?.();
+        if (!ctrl || ctrl.state.auth.status === 'locked' || ctrl.state.auth.status === 'authorized') {
+          stopTimerIfCurrent('auth', myTimer);
+          return;
+        }
+        const res = await ctrl.pollAuthOnce(myStateId);
+        if (
+          res.status === 'authorized' ||
+          res.status === 'expired' ||
+          res.status === 'error' ||
+          res.cancelled ||
+          res.stale
+        ) {
+          stopTimerIfCurrent('auth', myTimer);
+          clearPendingAuthStorageIfMatches(myStateId);
+        }
+      } catch {
+        // keep polling until expiry
+      }
+    }, pollMs);
+    authPollTimer = timerRef;
+    return timerRef;
+  }
+
+  async function handleBroadcastAuthDone() {
+    const ctrl = getController?.();
+    if (!ctrl) return null;
+    if (ctrl.state.auth.status === 'locked') {
+      stopAuthTimers();
+      return { status: 'locked' };
+    }
+    try {
+      if (ctrl.state.auth.status === 'authorized' && ctrl.state.auth.reauthStateId) {
+        const myTimer = reauthPollTimer;
+        const myStateId = ctrl.state.auth.reauthStateId;
+        const res = await ctrl.pollReauthOnce(myStateId);
+        if (
+          res?.status === 'authorized' ||
+          res?.status === 'expired' ||
+          res?.status === 'error' ||
+          res?.cancelled ||
+          res?.stale
+        ) {
+          stopTimerIfCurrent('reauth', myTimer);
+          clearPendingAuthStorageIfMatches(myStateId);
+        }
+        return res;
+      }
+      if (ctrl.state.auth.stateId) {
+        const myTimer = authPollTimer;
+        const myStateId = ctrl.state.auth.stateId;
+        const res = await ctrl.pollAuthOnce(myStateId);
+        if (
+          res?.status === 'authorized' ||
+          res?.status === 'expired' ||
+          res?.status === 'error' ||
+          res?.cancelled ||
+          res?.stale
+        ) {
+          stopTimerIfCurrent('auth', myTimer);
+          clearPendingAuthStorageIfMatches(myStateId);
+        }
+        return res;
+      }
+    } catch {
+      // keep timer active on transient network errors
+    }
+    return null;
+  }
+
+  return {
+    startAuthPolling,
+    stopTimer,
+    stopTimerIfCurrent,
+    stopAuthTimers,
+    getPendingStateId,
+    setPendingStateId,
+    clearPendingAuthStorage,
+    clearPendingAuthStorageIfMatches,
+    handleBroadcastAuthDone,
+    getActiveTimers: () => ({ auth: authPollTimer, reauth: reauthPollTimer }),
+  };
+}
+
 async function bootstrapApp() {
   if (typeof document === 'undefined') return;
 
   initThemeSelector(document);
   initInfoPopovers(document);
+  initOriginGuard(document);
 
   const params = new URLSearchParams(location.search);
   const isDemo = params.get('demo') === '1' || location.protocol === 'file:';
@@ -147,6 +590,12 @@ async function bootstrapApp() {
     authStorageDesc: byId('auth-storage-desc'),
     authUserMasked: byId('auth-user-masked'),
     authSiteLabel: byId('auth-site-label'),
+    authExpiryRow: byId('auth-expiry-row'),
+    authExpiryText: byId('auth-expiry-text'),
+    authVerifyCallout: byId('auth-verify-callout'),
+    btnAuthEnroll: byId('btn-auth-enroll'),
+    btnAuthVerifyRefresh: byId('btn-auth-verify-refresh'),
+    btnAuthReauth: byId('btn-auth-reauth'),
     btnAuthNext: byId('btn-auth-next'),
     btnAuthRefresh: byId('btn-auth-refresh'),
     btnAuthLogout: byId('btn-auth-logout'),
@@ -177,8 +626,21 @@ async function bootstrapApp() {
     btnDemoHapThird: byId('btn-demo-hap-third'),
     btnDemoHapMismatch: byId('btn-demo-hap-mismatch'),
     installError: byId('install-error'),
+    quotaRecoveryBox: byId('quota-recovery-box'),
+    quotaRecoveryTitle: byId('quota-recovery-title'),
+    quotaRecoveryCount: byId('quota-recovery-count'),
+    quotaRecoveryHint: byId('quota-recovery-hint'),
+    quotaRecoveryList: byId('quota-recovery-list'),
+    quotaRecoveryEmpty: byId('quota-recovery-empty'),
+    installVerifyCallout: byId('install-verify-callout'),
+    btnInstallEnroll: byId('btn-install-enroll'),
+    btnInstallVerifyRefresh: byId('btn-install-verify-refresh'),
+    installReauthCallout: byId('install-reauth-callout'),
+    btnInstallReauthLink: byId('btn-install-reauth-link'),
+    btnInstallGoAuth: byId('btn-install-go-auth'),
     hapInspectCard: byId('hap-inspect-card'),
     hapAppName: byId('hap-app-name'),
+    hapProfileExpiryBadge: byId('hap-profile-expiry-badge'),
     hapVersionBadge: byId('hap-version-badge'),
     hapAbiBadge: byId('hap-abi-badge'),
     hapFilename: byId('hap-filename'),
@@ -189,6 +651,9 @@ async function bootstrapApp() {
     hapAbi: byId('hap-abi'),
     hapBeforeSha: byId('hap-before-sha'),
     hapAcls: byId('hap-acls'),
+    profileRenewalBox: byId('profile-renewal-box'),
+    profileRenewalText: byId('profile-renewal-text'),
+    btnRenewProfile: byId('btn-renew-profile'),
     signProgressWrap: byId('sign-progress-wrap'),
     signProgressPhase: byId('sign-progress-phase'),
     signProgressPct: byId('sign-progress-pct'),
@@ -196,6 +661,7 @@ async function bootstrapApp() {
     btnSignHap: byId('btn-sign-hap'),
     btnRepickHap: byId('btn-repick-hap'),
     hapSignedCard: byId('hap-signed-card'),
+    signedExpiryBadge: byId('signed-expiry-badge'),
     signedCacheBadge: byId('signed-cache-badge'),
     signedDurationBadge: byId('signed-duration-badge'),
     signedFilename: byId('signed-filename'),
@@ -224,11 +690,24 @@ async function bootstrapApp() {
 
   let pairPollTimer = null;
   let hdcPollTimer = null;
-  let authPollTimer = null;
   let controller = null;
   let transport = null;
   let storagePersistLabel = '检测中';
   let authPrepareInFlight = false;
+  let reauthPrepareInFlight = false;
+  let reauthAutoAttempted = false;
+  let installReauthAutoAttempted = false;
+  let suppressAutoPrepareAuth = false;
+  let lastInstallError = '';
+  let lastQuotaRecoveryKey = '';
+
+  const authPollManager = createAuthPollManager({
+    getController: () => controller,
+  });
+
+  function clearPendingAuthStorage(expectedStateId = '') {
+    return authPollManager.clearPendingAuthStorage(expectedStateId);
+  }
 
   function stopTimer(name) {
     if (name === 'pair' && pairPollTimer) {
@@ -239,16 +718,19 @@ async function bootstrapApp() {
       clearInterval(hdcPollTimer);
       hdcPollTimer = null;
     }
-    if (name === 'auth' && authPollTimer) {
-      clearInterval(authPollTimer);
-      authPollTimer = null;
+    if (name === 'auth' || name === 'reauth') {
+      authPollManager.stopTimer(name);
     }
+  }
+
+  function stopAuthTimers() {
+    authPollManager.stopAuthTimers();
   }
 
   function stopAllTimers() {
     stopTimer('pair');
     stopTimer('hdc');
-    stopTimer('auth');
+    stopAuthTimers();
   }
 
   function render(snap) {
@@ -453,6 +935,16 @@ async function bootstrapApp() {
 
     const isAuthed = snap.auth.status === 'authorized';
     const isLocked = snap.auth.status === 'locked';
+    if (isLocked) {
+      stopAuthTimers();
+    } else if (isAuthed) {
+      stopTimer('auth');
+      if (!snap.auth.reauthStateId) {
+        stopTimer('reauth');
+      }
+    } else {
+      stopTimer('reauth');
+    }
     dom.authAuthorizedBox.hidden = !isAuthed;
     dom.authLockedBox.hidden = !isLocked;
     dom.authLoginBox.hidden = isAuthed || isLocked;
@@ -471,17 +963,80 @@ async function bootstrapApp() {
         setStatus(dom.authReusedBadge, '仅本次会话', 'good');
         dom.authStorageDesc.textContent = '令牌仅驻留于当前页面内存，关闭页面自动销毁。';
       }
+
+      if (dom.authExpiryRow && dom.authExpiryText) {
+        const exp = snap.auth.sessionExpiry;
+        dom.authExpiryRow.hidden = !exp;
+        if (exp) {
+          dom.authExpiryText.textContent = exp.label;
+          dom.authExpiryText.className = exp.tone
+            ? `tabular status-text is-${exp.tone}`
+            : 'tabular';
+        }
+      }
+
+      renderDeveloperVerifyCallout(
+        {
+          box: dom.authVerifyCallout,
+          enrollLink: dom.btnAuthEnroll,
+          refreshBtn: dom.btnAuthVerifyRefresh,
+        },
+        snap.auth
+      );
+
+      const hasValidReauthUrl = isValidHuaweiLoginUrl(snap.auth.reauthLoginUrl);
+      if (dom.btnAuthReauth) {
+        dom.btnAuthReauth.hidden = !(snap.auth.needsReauth && hasValidReauthUrl);
+        if (snap.auth.needsReauth && hasValidReauthUrl) {
+          dom.btnAuthReauth.href = isDemo ? '#demo-huawei-reauth' : snap.auth.reauthLoginUrl;
+          if (isDemo) {
+            dom.btnAuthReauth.removeAttribute('target');
+          } else {
+            dom.btnAuthReauth.setAttribute('target', '_blank');
+          }
+        } else {
+          dom.btnAuthReauth.href = '#';
+        }
+      }
+      if (
+        snap.auth.needsReauth &&
+        !hasValidReauthUrl &&
+        snap.pair.status === 'approved' &&
+        !reauthPrepareInFlight &&
+        !reauthAutoAttempted
+      ) {
+        reauthAutoAttempted = true;
+        queueMicrotask(() => {
+          prepareNearExpiryReauthLink();
+        });
+      }
+      if (!snap.auth.needsReauth) {
+        reauthAutoAttempted = false;
+      }
+    } else {
+      reauthAutoAttempted = false;
+      if (dom.authVerifyCallout) dom.authVerifyCallout.hidden = true;
+      if (dom.btnAuthReauth) dom.btnAuthReauth.hidden = true;
     }
     dom.authError.hidden = !snap.auth.error;
     dom.authError.textContent = snap.auth.error || '';
 
     const validLoginHref = isValidHuaweiLoginUrl(snap.auth.loginUrl);
     const isAuthReady = snap.auth.status === 'pending' && validLoginHref;
+    const isRenewalFlow = Boolean(snap.auth.needsReauth || snap.auth.status === 'expired');
     if (dom.authReadyHint) {
       dom.authReadyHint.hidden = !isAuthReady;
+      if (isAuthReady) {
+        dom.authReadyHint.textContent = isRenewalFlow
+          ? '续约授权通道已就绪，点击下方按钮重新授权后将自动返回。'
+          : '授权通道已就绪，点击下方按钮完成授权后将自动返回。';
+      }
     }
     if (dom.btnOpenHuaweiLogin) {
       dom.btnOpenHuaweiLogin.hidden = !isAuthReady;
+      dom.btnOpenHuaweiLogin.textContent = isRenewalFlow
+        ? '重新授权续约 ↗'
+        : '一键跳转华为账号授权 ↗';
       if (isAuthReady) {
         dom.btnOpenHuaweiLogin.href = isDemo ? '#demo-huawei-login' : snap.auth.loginUrl;
         if (isDemo) {
@@ -515,11 +1070,12 @@ async function bootstrapApp() {
       }
     }
 
-    // Auto-prepare 1-tap Huawei auth URL as soon as Step 3 activates while paired & idle
+    // Auto-prepare 1-tap Huawei auth URL as soon as Step 3 activates while paired & idle/expired
     if (
+      !suppressAutoPrepareAuth &&
       snap.activeStep === 'auth' &&
       snap.pair.status === 'approved' &&
-      snap.auth.status === 'idle' &&
+      (snap.auth.status === 'idle' || snap.auth.status === 'expired') &&
       !authPrepareInFlight
     ) {
       queueMicrotask(() => {
@@ -543,8 +1099,87 @@ async function bootstrapApp() {
     };
     const [iText, iTone] = instLabels[snap.install.status] || ['待选包', ''];
     setStatus(dom.installStatusText, iText, iTone);
-    dom.installError.hidden = !snap.install.error;
-    dom.installError.textContent = snap.install.error || '';
+    const installErrText = snap.install.error || '';
+    dom.installError.hidden = !installErrText;
+    dom.installError.textContent = installErrText;
+    if (installErrText && installErrText !== lastInstallError) {
+      if (typeof dom.installError.scrollIntoView === 'function') {
+        dom.installError.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+    lastInstallError = installErrText;
+
+    const prevQuotaKey = lastQuotaRecoveryKey;
+    lastQuotaRecoveryKey = renderQuotaRecovery(
+      {
+        box: dom.quotaRecoveryBox,
+        title: dom.quotaRecoveryTitle,
+        count: dom.quotaRecoveryCount,
+        hint: dom.quotaRecoveryHint,
+        list: dom.quotaRecoveryList,
+        empty: dom.quotaRecoveryEmpty,
+      },
+      snap.quotaRecovery,
+      {
+        doc: document,
+        prevKey: prevQuotaKey,
+        onDelete: (candidateId) => {
+          controller?.deleteQuotaCandidateAndRetry(candidateId).catch(() => {});
+        },
+      }
+    );
+    if (snap.quotaRecovery && !prevQuotaKey) {
+      if (typeof dom.quotaRecoveryBox?.scrollIntoView === 'function') {
+        dom.quotaRecoveryBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    renderDeveloperVerifyCallout(
+      {
+        box: dom.installVerifyCallout,
+        enrollLink: dom.btnInstallEnroll,
+        refreshBtn: dom.btnInstallVerifyRefresh,
+      },
+      snap.auth
+    );
+
+    const showInstallReauth =
+      snap.install.errorCode === 'TOKEN_EXPIRED' ||
+      (snap.activeStep === 'install' &&
+        (snap.auth.status === 'expired' ||
+          (snap.auth.status === 'pending' && snap.auth.needsReauth)));
+    if (dom.installReauthCallout) {
+      dom.installReauthCallout.hidden = !showInstallReauth;
+      if (showInstallReauth) {
+        const armedUrl = isValidHuaweiLoginUrl(snap.auth.loginUrl)
+          ? snap.auth.loginUrl
+          : isValidHuaweiLoginUrl(snap.auth.reauthLoginUrl)
+            ? snap.auth.reauthLoginUrl
+            : '';
+        if (dom.btnInstallReauthLink) {
+          dom.btnInstallReauthLink.hidden = !armedUrl;
+          dom.btnInstallReauthLink.href = armedUrl
+            ? isDemo
+              ? '#demo-huawei-reauth'
+              : armedUrl
+            : '#';
+        }
+        if (
+          !armedUrl &&
+          snap.pair.status === 'approved' &&
+          snap.auth.status === 'expired' &&
+          !authPrepareInFlight &&
+          !installReauthAutoAttempted
+        ) {
+          installReauthAutoAttempted = true;
+          queueMicrotask(() => {
+            prepareAuthLink({ auto: false });
+          });
+        }
+      } else {
+        installReauthAutoAttempted = false;
+      }
+    }
 
     const hap = snap.install.hap;
     dom.hapInspectCard.hidden = !hap;
@@ -580,14 +1215,45 @@ async function bootstrapApp() {
 
       const busySign =
         snap.install.status === 'provisioning' || snap.install.status === 'signing';
-      dom.signProgressWrap.hidden = !busySign && snap.install.signProgress.percent === 0;
-      dom.signProgressPhase.textContent = snap.install.signProgress.phase || '';
-      dom.signProgressPct.textContent = `${snap.install.signProgress.percent || 0}%`;
-      dom.signProgressBar.value = snap.install.signProgress.percent || 0;
-      dom.btnSignHap.disabled =
+      const isSignError = snap.install.status === 'error';
+      const signPct = isSignError ? 0 : snap.install.signProgress.percent || 0;
+      const signPhase = isSignError ? '' : snap.install.signProgress.phase || '';
+      dom.signProgressWrap.hidden = isSignError || (!busySign && signPct === 0);
+      dom.signProgressPhase.textContent = signPhase;
+      dom.signProgressPct.textContent = `${signPct}%`;
+      dom.signProgressBar.value = signPct;
+      const disableSignActions =
         busySign ||
+        Boolean(snap.quotaRecovery?.deletingId) ||
         snap.install.status === 'installing' ||
         (snap.install.abiCheck && !snap.install.abiCheck.compatible);
+      dom.btnSignHap.disabled = disableSignActions;
+
+      renderProfileExpiryUi(
+        {
+          badge: dom.hapProfileExpiryBadge,
+          signedBadge: dom.signedExpiryBadge,
+          renewalBox: dom.profileRenewalBox,
+          renewalText: dom.profileRenewalText,
+          renewBtn: dom.btnRenewProfile,
+        },
+        snap.install.profileExpiry,
+        {
+          busy: disableSignActions,
+          certNotReusable: snap.install.errorCode === 'CERT_NOT_REUSABLE',
+        }
+      );
+    } else {
+      renderProfileExpiryUi(
+        {
+          badge: dom.hapProfileExpiryBadge,
+          signedBadge: dom.signedExpiryBadge,
+          renewalBox: dom.profileRenewalBox,
+          renewalText: dom.profileRenewalText,
+          renewBtn: dom.btnRenewProfile,
+        },
+        null
+      );
     }
 
     const signed = snap.install.signed;
@@ -628,66 +1294,78 @@ async function bootstrapApp() {
 
   function startPairPolling() {
     stopTimer('pair');
-    pairPollTimer = setInterval(async () => {
+    let timerRef = null;
+    timerRef = setInterval(async () => {
+      const myTimer = timerRef;
       try {
+        if (pairPollTimer !== myTimer) return;
         const res = await controller.pollPairOnce();
         if (res.status === 'approved') {
-          stopTimer('pair');
+          if (pairPollTimer === myTimer) stopTimer('pair');
           await resumePendingAuthIfPresent();
         } else if (res.status === 'denied' || res.status === 'expired') {
-          stopTimer('pair');
+          if (pairPollTimer === myTimer) stopTimer('pair');
         }
       } catch {
         // Keep polling gracefully on transient hiccups
       }
     }, POLL_MS);
+    pairPollTimer = timerRef;
   }
 
   function startHdcPolling() {
     stopTimer('hdc');
-    hdcPollTimer = setInterval(async () => {
+    let timerRef = null;
+    timerRef = setInterval(async () => {
+      const myTimer = timerRef;
       try {
+        if (hdcPollTimer !== myTimer) return;
         const res = await controller.pollHdcOnce();
         if (res.status === 'connected' || res.status === 'error') {
-          stopTimer('hdc');
+          if (hdcPollTimer === myTimer) stopTimer('hdc');
         }
       } catch {
-        stopTimer('hdc');
+        if (hdcPollTimer === myTimer) stopTimer('hdc');
       }
     }, POLL_MS);
+    hdcPollTimer = timerRef;
   }
 
-  function startAuthPolling(explicitStateId = '') {
-    stopTimer('auth');
-    authPollTimer = setInterval(async () => {
-      try {
-        const res = await controller.pollAuthOnce(explicitStateId);
-        if (res.status === 'authorized' || res.status === 'expired' || res.status === 'error') {
-          stopTimer('auth');
-          try {
-            sessionStorage.removeItem(PENDING_AUTH_KEY);
-          } catch {
-            // ignore storage errors
-          }
-        }
-      } catch {
-        // keep polling until expiry
-      }
-    }, POLL_MS);
+  function startAuthPolling(explicitStateId = '', { reauth = false } = {}) {
+    return authPollManager.startAuthPolling(explicitStateId, { reauth });
+  }
+
+  async function handleLockVault() {
+    suppressAutoPrepareAuth = true;
+    stopAuthTimers();
+    clearPendingAuthStorage();
+    if (!controller) return;
+    await controller.lockVaultSession();
+  }
+
+  async function handleLogout() {
+    suppressAutoPrepareAuth = true;
+    stopAuthTimers();
+    clearPendingAuthStorage();
+    if (!controller) return;
+    await controller.logout();
+  }
+
+  async function handleWipeIdentity({ deleteRemoteCert = false } = {}) {
+    suppressAutoPrepareAuth = true;
+    stopAuthTimers();
+    clearPendingAuthStorage();
+    if (!controller) return;
+    await controller.wipeIdentity({ deleteRemoteCert });
   }
 
   async function resumePendingAuthIfPresent() {
-    let pendingId = '';
-    try {
-      pendingId = sessionStorage.getItem(PENDING_AUTH_KEY) || '';
-    } catch {
-      pendingId = '';
-    }
+    const pendingId = authPollManager.getPendingStateId();
     if (pendingId && location.hash === '#auth-done') {
       try {
         const res = await controller.pollAuthOnce(pendingId);
         if (res.status === 'authorized') {
-          sessionStorage.removeItem(PENDING_AUTH_KEY);
+          authPollManager.clearPendingAuthStorageIfMatches(pendingId);
           controller.setNotice('good', '华为授权已完成并同步至本机。');
           history.replaceState(null, '', location.pathname + location.search);
         }
@@ -699,6 +1377,8 @@ async function bootstrapApp() {
 
   async function initController({ keepVault = true } = {}) {
     stopAllTimers();
+    suppressAutoPrepareAuth = false;
+    controller?.reset();
     const vault = createVault({
       dbName: isDemo ? 'shellbroker_demo_vault_v1' : undefined,
       originLabel: isDemo ? `${location.origin} (演练)` : location.origin,
@@ -738,9 +1418,7 @@ async function bootstrapApp() {
     authChannel.addEventListener('message', async (ev) => {
       if (ev.data?.type === 'sb-auth-done' && controller) {
         authChannel.postMessage({ type: 'sb-auth-ack' });
-        if (controller.state.auth.stateId) {
-          await controller.pollAuthOnce();
-        }
+        await authPollManager.handleBroadcastAuthDone();
       } else if (ev.data?.type === 'sb-auth-ack' && location.hash === '#auth-done') {
         controller?.setNotice('good', '授权结果已同步至原标签页，可返回继续操作。');
       }
@@ -757,6 +1435,9 @@ async function bootstrapApp() {
       if (step !== 'pair' && controller.state.pair.status !== 'approved') {
         controller.setNotice('warn', '请先完成第 1 步本机配对。');
         return;
+      }
+      if (step === 'auth') {
+        suppressAutoPrepareAuth = false;
       }
       controller.setActiveStep(step);
     });
@@ -843,11 +1524,15 @@ async function bootstrapApp() {
     if (controller.state.pair.status !== 'approved') return null;
     if (
       auto &&
-      (controller.state.activeStep !== 'auth' || controller.state.auth.status !== 'idle')
+      (controller.state.activeStep !== 'auth' ||
+        (controller.state.auth.status !== 'idle' && controller.state.auth.status !== 'expired'))
     ) {
       return null;
     }
 
+    if (!auto) {
+      suppressAutoPrepareAuth = false;
+    }
     authPrepareInFlight = true;
     render(controller.getSnapshot());
     try {
@@ -857,12 +1542,11 @@ async function bootstrapApp() {
       const passphrase = !auto && wantPersist && !vaultUnlocked ? dom.authSavePassphrase?.value || '' : '';
       const persistTokens = wantPersist && (vaultUnlocked || Boolean(passphrase));
       const res = await controller.startAuth(site, { persistTokens, passphrase });
-      try {
-        sessionStorage.setItem(PENDING_AUTH_KEY, res.stateId);
-      } catch {
-        // ignore storage errors
+      if (!res || res.cancelled || !res.stateId) {
+        return null;
       }
-      startAuthPolling(res.stateId);
+      authPollManager.setPendingStateId(res.stateId);
+      startAuthPolling(res.stateId, { reauth: false });
       return res;
     } catch {
       // Error state is rendered via controller.state.auth.error
@@ -870,6 +1554,45 @@ async function bootstrapApp() {
     } finally {
       authPrepareInFlight = false;
       if (controller) render(controller.getSnapshot());
+    }
+  }
+
+  async function prepareNearExpiryReauthLink() {
+    if (!controller || reauthPrepareInFlight) return null;
+    if (controller.state.pair.status !== 'approved') return null;
+    if (controller.state.auth.status !== 'authorized' || !controller.state.auth.needsReauth) {
+      return null;
+    }
+
+    reauthPrepareInFlight = true;
+    try {
+      const res = await controller.prepareReauthLink(controller.state.auth.site || 'cn');
+      if (!res || res.cancelled || !res.stateId) {
+        return null;
+      }
+      authPollManager.setPendingStateId(res.stateId);
+      startAuthPolling(res.stateId, { reauth: true });
+      return res;
+    } catch {
+      return null;
+    } finally {
+      reauthPrepareInFlight = false;
+      if (controller) render(controller.getSnapshot());
+    }
+  }
+
+  async function handleRefreshVerificationStatus() {
+    if (!controller) return;
+    const res = await controller.refreshAuth({ silent: false });
+    if (res.restored) {
+      if (controller.state.auth.realName === false) {
+        controller.setNotice(
+          'warn',
+          '当前仍显示未完成实名认证，请在认证页提交通过后稍候再点「认证完成，刷新状态」。'
+        );
+      } else {
+        controller.setNotice('good', '开发者实名认证状态已刷新，可继续本机签名。');
+      }
     }
   }
 
@@ -931,7 +1654,9 @@ async function bootstrapApp() {
     }
   });
 
-  dom.btnAuthForgetLocked?.addEventListener('click', () => controller?.logout());
+  dom.btnAuthForgetLocked?.addEventListener('click', () => {
+    handleLogout().catch(() => {});
+  });
 
   dom.btnAuthStart?.addEventListener('click', async () => {
     await prepareAuthLink({ auto: false });
@@ -951,29 +1676,71 @@ async function bootstrapApp() {
       }
       return;
     }
-    if (controller?.state.auth.stateId && !authPollTimer) {
-      startAuthPolling(controller.state.auth.stateId);
+    if (controller?.state.auth.stateId && !authPollManager.getActiveTimers().auth) {
+      startAuthPolling(controller.state.auth.stateId, { reauth: false });
     }
   });
 
   dom.btnDemoAuthComplete?.addEventListener('click', async () => {
     if (!isDemo || !transport || !controller) return;
-    transport.completeDemoAuth(controller.state.auth.stateId);
-    const res = await controller.pollAuthOnce();
+    const myTimer = authPollManager.getActiveTimers().auth;
+    const myStateId = controller.state.auth.stateId;
+    transport.completeDemoAuth(myStateId);
+    const res = await controller.pollAuthOnce(myStateId);
     if (res.status === 'authorized') {
-      stopTimer('auth');
+      authPollManager.stopTimerIfCurrent('auth', myTimer);
+      authPollManager.clearPendingAuthStorageIfMatches(myStateId);
     }
   });
 
   dom.btnAuthRefresh?.addEventListener('click', async () => {
     if (!controller) return;
-    const res = await controller.restoreAuthFromVault({ silent: false });
+    const res = await controller.refreshAuth({ silent: false });
     if (res.restored) {
       controller.setNotice('good', '静默续期成功。');
     }
   });
 
-  dom.btnAuthLogout?.addEventListener('click', () => controller?.logout());
+  dom.btnAuthVerifyRefresh?.addEventListener('click', () => {
+    handleRefreshVerificationStatus();
+  });
+
+  dom.btnInstallVerifyRefresh?.addEventListener('click', () => {
+    handleRefreshVerificationStatus();
+  });
+
+  dom.btnAuthReauth?.addEventListener('click', (ev) => {
+    if (isDemo) {
+      ev.preventDefault();
+      controller?.setNotice('accent', '演练模式不跳转真实页面。');
+      return;
+    }
+    const sid = controller?.state.auth.reauthStateId;
+    if (sid && !authPollManager.getActiveTimers().reauth) {
+      startAuthPolling(sid, { reauth: true });
+    }
+  });
+
+  dom.btnInstallReauthLink?.addEventListener('click', (ev) => {
+    if (isDemo) {
+      ev.preventDefault();
+      controller?.setNotice('accent', '演练模式不跳转真实页面，请前往第 3 步完成演练授权。');
+      return;
+    }
+    if (controller?.state.auth.stateId) {
+      if (!authPollManager.getActiveTimers().auth) {
+        startAuthPolling(controller.state.auth.stateId, { reauth: false });
+      }
+    } else if (controller?.state.auth.reauthStateId && !authPollManager.getActiveTimers().reauth) {
+      startAuthPolling(controller.state.auth.reauthStateId, { reauth: true });
+    }
+  });
+
+  dom.btnInstallGoAuth?.addEventListener('click', () => controller?.setActiveStep('auth'));
+
+  dom.btnAuthLogout?.addEventListener('click', () => {
+    handleLogout().catch(() => {});
+  });
   dom.btnAuthNext?.addEventListener('click', () => controller?.setActiveStep('install'));
   dom.btnAuthSkipOffline?.addEventListener('click', () => controller?.setActiveStep('install'));
 
@@ -997,10 +1764,14 @@ async function bootstrapApp() {
     }
   });
 
-  dom.btnVaultLock?.addEventListener('click', () => controller?.lockVaultSession());
+  dom.btnVaultLock?.addEventListener('click', () => {
+    handleLockVault().catch(() => {});
+  });
 
   // Vault privacy buttons
-  dom.btnVaultLogout?.addEventListener('click', () => controller?.logout());
+  dom.btnVaultLogout?.addEventListener('click', () => {
+    handleLogout().catch(() => {});
+  });
   dom.btnVaultWipeOpen?.addEventListener('click', () => {
     dom.vaultWipeConfirm.hidden = !dom.vaultWipeConfirm.hidden;
   });
@@ -1010,7 +1781,7 @@ async function bootstrapApp() {
   dom.btnVaultWipeConfirm?.addEventListener('click', async () => {
     if (!controller) return;
     dom.vaultWipeConfirm.hidden = true;
-    await controller.wipeIdentity({
+    await handleWipeIdentity({
       deleteRemoteCert: Boolean(dom.chkWipeRemoteCert?.checked),
     });
   });
@@ -1057,6 +1828,16 @@ async function bootstrapApp() {
   dom.btnSignHap?.addEventListener('click', () =>
     controller?.prepareAndSignHap().catch(() => {})
   );
+  dom.btnRenewProfile?.addEventListener('click', () => {
+    if (!controller) return;
+    const canReuse = Boolean(controller.state.install.profileExpiry?.canReuseCert);
+    const certNotReusable = controller.state.install.errorCode === 'CERT_NOT_REUSABLE';
+    if (!canReuse || certNotReusable) {
+      controller.prepareAndSignHap({ forceRefreshProfile: false }).catch(() => {});
+    } else {
+      controller.prepareAndSignHap({ forceRefreshProfile: true }).catch(() => {});
+    }
+  });
   dom.btnResignHap?.addEventListener('click', () =>
     controller?.prepareAndSignHap().catch(() => {})
   );

@@ -123,8 +123,66 @@ code {
 /* Layout Stack */
 .main-stack {
   display: grid;
-  gap: 18px;
-  padding-top: 22px;
+  gap: 16px;
+  padding-top: 18px;
+}
+
+/* Subtle Anti-Phishing Origin Guard */
+.origin-guard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 12px 5px 14px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-surface);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-control);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--rosepine-muted);
+}
+
+.origin-guard.is-good {
+  border-color: color-mix(in srgb, var(--rosepine-good) 34%, var(--rosepine-border));
+}
+
+.origin-guard.is-warn {
+  background: color-mix(in srgb, var(--rosepine-warn-soft) 62%, var(--rosepine-surface));
+  border-color: color-mix(in srgb, var(--rosepine-warn) 42%, var(--rosepine-border));
+  color: var(--rosepine-warn);
+}
+
+.origin-guard.is-danger {
+  background: var(--rosepine-danger-soft);
+  border-color: color-mix(in srgb, var(--rosepine-danger) 50%, var(--rosepine-border));
+  color: var(--rosepine-danger);
+}
+
+.origin-guard-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--rosepine-muted);
+}
+
+.origin-guard.is-good .origin-guard-dot {
+  background: var(--rosepine-good);
+}
+
+.origin-guard.is-warn .origin-guard-dot {
+  background: var(--rosepine-warn);
+}
+
+.origin-guard.is-danger .origin-guard-dot {
+  background: var(--rosepine-danger);
+}
+
+.origin-guard-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .card {
@@ -297,6 +355,10 @@ code {
   align-items: start;
 }
 
+.flow-body {
+  min-width: 0;
+}
+
 .flow-num {
   width: 28px;
   height: 28px;
@@ -323,6 +385,31 @@ code {
   margin: 0;
   font-size: 0.88rem;
   color: var(--rosepine-muted);
+}
+
+.flow-inline-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.flow-slot-btn {
+  width: fit-content;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.flow-link {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--rosepine-accent);
+}
+
+.flow-sep {
+  color: var(--rosepine-border);
 }
 
 /* Secondary Fallback Card (HiSH Last Resort) */

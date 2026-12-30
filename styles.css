@@ -152,6 +152,68 @@ code {
   white-space: nowrap;
 }
 
+/* Subtle Anti-Phishing Origin Guard */
+.origin-guard-wrap {
+  padding-top: 10px;
+}
+
+.origin-guard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 10px 4px 13px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-surface);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-control);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--rosepine-muted);
+}
+
+.origin-guard.is-good {
+  border-color: color-mix(in srgb, var(--rosepine-good) 34%, var(--rosepine-border));
+}
+
+.origin-guard.is-warn {
+  background: color-mix(in srgb, var(--rosepine-warn-soft) 60%, var(--rosepine-surface));
+  border-color: color-mix(in srgb, var(--rosepine-warn) 42%, var(--rosepine-border));
+  color: var(--rosepine-warn);
+}
+
+.origin-guard.is-danger {
+  background: var(--rosepine-danger-soft);
+  border-color: color-mix(in srgb, var(--rosepine-danger) 50%, var(--rosepine-border));
+  color: var(--rosepine-danger);
+}
+
+.origin-guard-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--rosepine-muted);
+}
+
+.origin-guard.is-good .origin-guard-dot {
+  background: var(--rosepine-good);
+}
+
+.origin-guard.is-warn .origin-guard-dot {
+  background: var(--rosepine-warn);
+}
+
+.origin-guard.is-danger .origin-guard-dot {
+  background: var(--rosepine-danger);
+}
+
+.origin-guard-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Global Notice */
 .notice-wrap {
   padding-top: 12px;
@@ -379,6 +441,12 @@ code {
   background: var(--rosepine-danger);
   color: var(--rosepine-on-accent);
   box-shadow: var(--rosepine-shadow-control);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--rosepine-danger) 88%, var(--rosepine-text));
+  }
 }
 
 .btn-danger:active:not(:disabled) {
@@ -841,9 +909,30 @@ code {
   border-color: color-mix(in srgb, var(--rosepine-accent) 40%, var(--rosepine-border));
 }
 
+.inline-callout.is-warn {
+  background: color-mix(in srgb, var(--rosepine-warn-soft) 65%, var(--rosepine-surface));
+  border-color: color-mix(in srgb, var(--rosepine-warn) 44%, var(--rosepine-border));
+}
+
+.inline-callout.is-danger {
+  background: var(--rosepine-danger-soft);
+  border-color: color-mix(in srgb, var(--rosepine-danger) 46%, var(--rosepine-border));
+}
+
 .inline-callout p {
   margin: 4px 0 0;
   color: var(--rosepine-muted);
+}
+
+.inline-callout .verify-callout-text {
+  margin: 0;
+  color: var(--rosepine-text);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.inline-callout .btn-row {
+  margin-top: 10px;
 }
 
 .inline-error {
@@ -870,6 +959,74 @@ code {
 
 .result-panel.is-accent {
   border-color: color-mix(in srgb, var(--rosepine-accent) 40%, var(--rosepine-border));
+}
+
+.result-panel.is-warn {
+  border-color: color-mix(in srgb, var(--rosepine-warn) 44%, var(--rosepine-border));
+}
+
+/* Explicit Quota Recovery Card (409 CERT_QUOTA_EXCEEDED / PROFILE_QUOTA_EXCEEDED) */
+.quota-recovery-box {
+  margin-top: 12px;
+  padding: 14px 16px;
+}
+
+.quota-recovery-head {
+  margin-bottom: 6px;
+}
+
+.quota-recovery-hint,
+.quota-recovery-empty {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--rosepine-muted);
+}
+
+.quota-recovery-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.quota-recovery-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-surface);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-control);
+}
+
+.quota-recovery-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.quota-recovery-name {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--rosepine-text);
+  overflow-wrap: anywhere;
+}
+
+.quota-recovery-sub {
+  font-size: 0.78rem;
+  color: var(--rosepine-muted);
+  overflow-wrap: anywhere;
+}
+
+.quota-delete-btn {
+  flex-shrink: 0;
 }
 
 /* Drop Zone */
@@ -1027,6 +1184,14 @@ code {
   justify-content: center;
 }
 
+.auth-done-icon.is-ok {
+  background: var(--rosepine-good);
+}
+
+.auth-done-icon.is-error {
+  background: var(--rosepine-danger);
+}
+
 .auth-done-card h1 {
   margin: 0 0 8px;
   font-size: 1.32rem;
@@ -1044,5 +1209,13 @@ code {
   margin: 12px 0 0;
   font-size: 0.82rem;
   font-weight: 600;
+  color: var(--rosepine-muted);
+}
+
+.auth-done-status.is-ok {
   color: var(--rosepine-good);
+}
+
+.auth-done-status.is-error {
+  color: var(--rosepine-danger);
 }

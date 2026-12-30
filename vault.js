@@ -136,6 +136,199 @@ export function normalizeEpochMs(ts) {
   return ts < 1e12 ? ts * 1000 : ts;
 }
 
+export const DEFAULT_JWT_TTL_DAYS = 30;
+export const AUTH_NEAR_EXPIRY_DAYS = 3;
+export const PROFILE_NEAR_EXPIRY_DAYS = 14;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Safely decodes the unverified middle payload segment of a JWT to read its `exp` claim.
+ * Returns epoch milliseconds, or null if the token is opaque or lacks a numeric `exp`.
+ */
+export function decodeJwtExpiryMs(jwtToken) {
+  if (typeof jwtToken !== 'string') return null;
+  const raw = jwtToken.trim();
+  const parts = raw.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+  const b64UrlSegRe = /^[A-Za-z0-9_-]+={0,2}$/;
+  if (!b64UrlSegRe.test(parts[0]) || !b64UrlSegRe.test(parts[1]) || !b64UrlSegRe.test(parts[2])) {
+    return null;
+  }
+  try {
+    let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4;
+    if (pad === 2) b64 += '==';
+    else if (pad === 3) b64 += '=';
+    else if (pad === 1) return null;
+    const jsonText = new TextDecoder().decode(base64ToBytes(b64));
+    const parsed = JSON.parse(jsonText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp) || parsed.exp <= 0) {
+      return null;
+    }
+    return normalizeEpochMs(parsed.exp);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Computes remaining validity days & warning flags against an epoch timestamp (s or ms).
+ */
+export function computeExpiryStatus(
+  expiresAtMs,
+  { nowMs = Date.now(), warnDays = PROFILE_NEAR_EXPIRY_DAYS } = {}
+) {
+  const normalized = normalizeEpochMs(expiresAtMs);
+  if (normalized === null) {
+    return {
+      hasExpiry: false,
+      expiresAtMs: null,
+      remainingMs: null,
+      remainingDays: null,
+      isExpired: false,
+      isNearExpiry: false,
+    };
+  }
+  const remainingMs = normalized - nowMs;
+  const isExpired = remainingMs <= 0;
+  const remainingDays = isExpired ? 0 : Math.floor(remainingMs / MS_PER_DAY);
+  const isNearExpiry = !isExpired && remainingMs < warnDays * MS_PER_DAY;
+  return {
+    hasExpiry: true,
+    expiresAtMs: normalized,
+    remainingMs,
+    remainingDays,
+    isExpired,
+    isNearExpiry,
+  };
+}
+
+/**
+ * Computes Huawei Auth session expiry status for Step 3 display and <3d renewal prompts.
+ * Uses explicit `jwtExpiresAt`, decoded JWT `exp`, or fallback `obtainedAt + 30d`.
+ */
+export function computeAuthSessionExpiry(
+  session,
+  { nowMs = Date.now(), nearExpiryDays = AUTH_NEAR_EXPIRY_DAYS } = {}
+) {
+  if (!session || typeof session !== 'object') return null;
+  const explicitExp =
+    normalizeEpochMs(session.jwtExpiresAt) ?? decodeJwtExpiryMs(session.jwtToken);
+  const obtainedMs = normalizeEpochMs(session.obtainedAt);
+  const expiresAtMs =
+    explicitExp ?? (obtainedMs !== null ? obtainedMs + DEFAULT_JWT_TTL_DAYS * MS_PER_DAY : null);
+  const status = computeExpiryStatus(expiresAtMs, { nowMs, warnDays: nearExpiryDays });
+  if (!status.hasExpiry) return null;
+
+  let label = '';
+  let tone = 'good';
+  if (status.isExpired) {
+    label = '登录已过期 · 请重新授权';
+    tone = 'danger';
+  } else if (status.isNearExpiry) {
+    label =
+      status.remainingDays < 1
+        ? '不足 1 天 · 即将过期'
+        : `约剩 ${status.remainingDays} 天 · 即将过期`;
+    tone = 'warn';
+  } else {
+    label = `约剩 ${status.remainingDays} 天 · 自动静默续期`;
+    tone = 'good';
+  }
+
+  return {
+    ...status,
+    estimated: explicitExp === null,
+    needsReauth: status.isExpired || status.isNearExpiry,
+    label,
+    tone,
+  };
+}
+
+/**
+ * Computes cached .cer / .p7b Profile expiry status for Step 4 badge & <14d renewal trigger.
+ */
+export function computeSigningExpiryStatus({
+  certRec = null,
+  profileRec = null,
+  nowMs = Date.now(),
+  warnDays = PROFILE_NEAR_EXPIRY_DAYS,
+} = {}) {
+  const profileStatus = profileRec
+    ? computeExpiryStatus(profileRec.notAfter, { nowMs, warnDays })
+    : null;
+  const certStatus = certRec ? computeExpiryStatus(certRec.notAfter, { nowMs, warnDays }) : null;
+
+  const profileHasExpiry = Boolean(profileStatus?.hasExpiry);
+  const certHasExpiry = Boolean(certStatus?.hasExpiry);
+  if (!profileHasExpiry && !certHasExpiry) return null;
+
+  const source = profileHasExpiry ? 'profile' : 'cert';
+  const primary = source === 'profile' ? profileStatus : certStatus;
+  const certExpired = Boolean(certHasExpiry && certStatus.isExpired);
+  const certNearExpiry = Boolean(certHasExpiry && certStatus.isNearExpiry);
+
+  const isExpired = primary.isExpired || certExpired;
+  const isNearExpiry = !isExpired && (primary.isNearExpiry || certNearExpiry);
+  const needsRenewal = isExpired || isNearExpiry;
+
+  let remainingDays = primary.remainingDays;
+  if (profileHasExpiry && certHasExpiry && certStatus.remainingDays < remainingDays) {
+    remainingDays = certStatus.remainingDays;
+  }
+
+  const subject = source === 'profile' ? 'Profile' : '证书';
+  const canReuseCert = Boolean(certRec?.certId) && !certExpired;
+  let badgeText = '';
+  let tone = 'good';
+  if (certExpired) {
+    badgeText = '证书已过期';
+    tone = 'danger';
+  } else if (primary.isExpired) {
+    badgeText = `${subject} 已过期`;
+    tone = 'danger';
+  } else if (primary.isNearExpiry) {
+    badgeText =
+      primary.remainingDays < 1
+        ? `${subject} 不足 1 天`
+        : `${subject} 剩余 ${primary.remainingDays} 天`;
+    tone = 'warn';
+  } else if (certNearExpiry) {
+    badgeText =
+      certStatus.remainingDays < 1
+        ? '证书不足 1 天'
+        : `证书剩余 ${certStatus.remainingDays} 天`;
+    tone = 'warn';
+  } else {
+    badgeText = `${subject} 剩余 ${primary.remainingDays} 天`;
+    tone = 'good';
+  }
+
+  return {
+    source,
+    hasCachedProfile: Boolean(profileRec?.profileP7bBase64),
+    hasCachedCert: Boolean(certRec?.certId),
+    certId: String(certRec?.certId || ''),
+    profileNotAfterMs: profileStatus?.expiresAtMs ?? null,
+    certNotAfterMs: certStatus?.expiresAtMs ?? null,
+    profileRemainingDays: profileStatus?.remainingDays ?? null,
+    certRemainingDays: certStatus?.remainingDays ?? null,
+    remainingDays,
+    isExpired,
+    certExpired,
+    profileExpired: Boolean(profileHasExpiry && profileStatus.isExpired),
+    isNearExpiry,
+    needsRenewal,
+    canReuseCert,
+    renewalAction: canReuseCert ? 'renew-profile' : 'reissue-cert',
+    badgeText,
+    tone,
+  };
+}
+
 export function isProfileUsable(
   record,
   {
@@ -227,6 +420,8 @@ export class PrivacyVault {
     this._decoder = new TextDecoder();
 
     // Ephemeral RAM state — never serialized to IndexedDB
+    this._vaultEpoch = 0;
+    this._authWriteSeq = 0;
     this._masterKey = null; // PBKDF2-derived AES-256-GCM key (extractable: false) when unlocked
     this._ramKeys = new Map(); // id -> { id, algorithm, keyPair (extractable: false), publicKeyPem, fingerprint, createdAt }
     this._ramAuth = null;
@@ -278,27 +473,45 @@ export class PrivacyVault {
     return val ?? null;
   }
 
-  async _idbPut(storeName, record) {
+  async _idbPut(storeName, record, { expectedEpoch = null, expectedAuthWriteSeq = null } = {}) {
     if (this._memIdbFallback) {
+      if (expectedEpoch !== null && this._vaultEpoch !== expectedEpoch) return false;
+      if (expectedAuthWriteSeq !== null && this._authWriteSeq !== expectedAuthWriteSeq) {
+        return false;
+      }
       const k = storeName === STORE_PROFILES ? record.key : record.id;
       this._memIdbFallback[storeName].set(k, record);
-      return;
+      return true;
     }
     const db = await this._openDb();
+    if (expectedEpoch !== null && this._vaultEpoch !== expectedEpoch) return false;
+    if (expectedAuthWriteSeq !== null && this._authWriteSeq !== expectedAuthWriteSeq) {
+      return false;
+    }
     const tx = db.transaction(storeName, 'readwrite');
     tx.objectStore(storeName).put(record);
     await txDone(tx);
+    return true;
   }
 
-  async _idbDelete(storeName, key) {
+  async _idbDelete(storeName, key, { expectedEpoch = null, expectedAuthWriteSeq = null } = {}) {
     if (this._memIdbFallback) {
+      if (expectedEpoch !== null && this._vaultEpoch !== expectedEpoch) return false;
+      if (expectedAuthWriteSeq !== null && this._authWriteSeq !== expectedAuthWriteSeq) {
+        return false;
+      }
       this._memIdbFallback[storeName].delete(key);
-      return;
+      return true;
     }
     const db = await this._openDb();
+    if (expectedEpoch !== null && this._vaultEpoch !== expectedEpoch) return false;
+    if (expectedAuthWriteSeq !== null && this._authWriteSeq !== expectedAuthWriteSeq) {
+      return false;
+    }
     const tx = db.transaction(storeName, 'readwrite');
     tx.objectStore(storeName).delete(key);
     await txDone(tx);
+    return true;
   }
 
   async _idbGetAll(storeName) {
@@ -349,8 +562,9 @@ export class PrivacyVault {
     );
   }
 
-  async _encryptJson(aadSuffix, obj) {
-    if (!this._masterKey) {
+  async _encryptJson(aadSuffix, obj, keyOverride = null) {
+    const key = keyOverride || this._masterKey;
+    if (!key) {
       throw new Error('持久化保险箱未解锁');
     }
     const subtle = this._requireSubtle();
@@ -360,14 +574,15 @@ export class PrivacyVault {
     const plaintext = this._encoder.encode(JSON.stringify(obj));
     const ciphertext = await subtle.encrypt(
       { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
-      this._masterKey,
+      key,
       plaintext
     );
     return { iv, ciphertext: new Uint8Array(ciphertext) };
   }
 
-  async _decryptJson(aadSuffix, record) {
-    if (!this._masterKey) {
+  async _decryptJson(aadSuffix, record, keyOverride = null) {
+    const key = keyOverride || this._masterKey;
+    if (!key) {
       const err = new Error('持久化保险箱已锁定，请先输入本地口令解锁');
       err.code = 'VAULT_LOCKED';
       throw err;
@@ -381,7 +596,7 @@ export class PrivacyVault {
     const aad = this._encoder.encode(`${AAD_PREFIX}${aadSuffix}`);
     const plain = await subtle.decrypt(
       { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
-      this._masterKey,
+      key,
       ct
     );
     return JSON.parse(this._decoder.decode(plain));
@@ -405,6 +620,10 @@ export class PrivacyVault {
     return Boolean(this._masterKey);
   }
 
+  isLocked() {
+    return !this._masterKey;
+  }
+
   /**
    * Enables a new passphrase-protected persistent vault (PBKDF2-SHA256 -> AES-256-GCM).
    * If a vault header already exists in IDB, attempts to unlock it with the passphrase instead.
@@ -424,9 +643,9 @@ export class PrivacyVault {
     const salt = new Uint8Array(16);
     this.crypto.getRandomValues(salt);
     const masterKey = await this._deriveMasterKey(clean, salt, PBKDF2_ITERATIONS);
+    const checkEnc = await this._encryptJson('master-check', { check: MASTER_CHECK_TEXT }, masterKey);
+    this._vaultEpoch += 1;
     this._masterKey = masterKey;
-
-    const checkEnc = await this._encryptJson('master-check', { check: MASTER_CHECK_TEXT });
     await this._idbPut(STORE_META, {
       id: META_ID_VAULT,
       v: 2,
@@ -488,19 +707,19 @@ export class PrivacyVault {
       header.iterations || PBKDF2_ITERATIONS
     );
 
-    const prevMaster = this._masterKey;
-    this._masterKey = masterKey;
     try {
-      const check = await this._decryptJson('master-check', header);
+      const check = await this._decryptJson('master-check', header, masterKey);
       if (check?.check !== MASTER_CHECK_TEXT) {
         throw new Error('口令校验失败');
       }
     } catch {
-      this._masterKey = prevMaster;
       const err = new Error('本地保险箱解锁口令不正确');
       err.code = 'INVALID_PASSPHRASE';
       throw err;
     }
+
+    this._vaultEpoch += 1;
+    this._masterKey = masterKey;
 
     // Eagerly unwrap stored keys into RAM as extractable: false
     this._ramKeys.clear();
@@ -514,6 +733,8 @@ export class PrivacyVault {
    * without deleting the encrypted IndexedDB blobs.
    */
   lockVault() {
+    this._vaultEpoch += 1;
+    this._authWriteSeq += 1;
     this._masterKey = null;
     this._ramKeys.clear();
     this._ramAuth = null;
@@ -576,8 +797,13 @@ export class PrivacyVault {
   }
 
   async _unwrapStoredKeyIfPresent(id) {
-    if (!this._masterKey) return null;
+    const opEpoch = this._vaultEpoch;
+    const masterKey = this._masterKey;
+    if (!masterKey) return null;
     const stored = await this._idbGet(STORE_KEYS, id);
+    if (this._vaultEpoch !== opEpoch || this.isLocked() || this._masterKey !== masterKey) {
+      return null;
+    }
     if (!stored || !stored.wrappedPrivateKey || !stored.publicKeySpki) {
       return null;
     }
@@ -602,19 +828,23 @@ export class PrivacyVault {
     const privateKey = await subtle.unwrapKey(
       'pkcs8',
       wrapped,
-      this._masterKey,
+      masterKey,
       { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
       unwrapAlg,
       false,
       ['sign']
     );
     const publicKey = await subtle.importKey('spki', spkiBytes, importPubAlg, true, ['verify']);
+    const fingerprint = stored.fingerprint || (await this._sha256Hex(spkiBytes)).slice(0, 16);
+    if (this._vaultEpoch !== opEpoch || this.isLocked() || this._masterKey !== masterKey) {
+      return null;
+    }
     const rec = {
       id,
       algorithm: stored.algorithm,
       keyPair: { privateKey, publicKey },
       publicKeyPem: formatPem('PUBLIC KEY', spkiBytes),
-      fingerprint: stored.fingerprint || (await this._sha256Hex(spkiBytes)).slice(0, 16),
+      fingerprint,
       createdAt: stored.createdAt || Date.now(),
     };
     this._ramKeys.set(id, rec);
@@ -758,18 +988,67 @@ export class PrivacyVault {
       site: session.site === 'global' ? 'global' : 'cn',
       obtainedAt: Number.isFinite(session.obtainedAt) ? session.obtainedAt : Date.now(),
     };
-    this._ramAuth = payload;
+    if (typeof session.realName === 'boolean') {
+      payload.realName = session.realName;
+    }
+    if (typeof session.nationalCode === 'string' && session.nationalCode.trim()) {
+      payload.nationalCode = session.nationalCode.trim();
+    }
+    if (Number.isFinite(session.jwtExpiresAt) && session.jwtExpiresAt > 0) {
+      payload.jwtExpiresAt = session.jwtExpiresAt;
+    }
+    const opEpoch = this._vaultEpoch;
+    const writeSeq = ++this._authWriteSeq;
+    const masterKey = this._masterKey;
     let persisted = false;
-    if (this._masterKey) {
-      const enc = await this._encryptJson(`secret:${SECRET_ID_AUTH}`, payload);
-      await this._idbPut(STORE_SECRETS, {
-        id: SECRET_ID_AUTH,
-        v: 2,
-        iv: enc.iv,
-        ciphertext: enc.ciphertext,
-        updatedAt: Date.now(),
-      });
+    if (masterKey) {
+      const enc = await this._encryptJson(`secret:${SECRET_ID_AUTH}`, payload, masterKey);
+      if (
+        this._vaultEpoch !== opEpoch ||
+        this._authWriteSeq !== writeSeq ||
+        this._masterKey !== masterKey ||
+        this.isLocked()
+      ) {
+        return {
+          userIdMasked: maskIdentifier(payload.userId),
+          site: payload.site,
+          siteId: payload.siteId,
+          obtainedAt: payload.obtainedAt,
+          persisted: false,
+          stale: true,
+        };
+      }
+      const wrote = await this._idbPut(
+        STORE_SECRETS,
+        {
+          id: SECRET_ID_AUTH,
+          v: 2,
+          iv: enc.iv,
+          ciphertext: enc.ciphertext,
+          updatedAt: Date.now(),
+        },
+        { expectedEpoch: opEpoch, expectedAuthWriteSeq: writeSeq }
+      );
+      if (
+        !wrote ||
+        this._vaultEpoch !== opEpoch ||
+        this._authWriteSeq !== writeSeq ||
+        this._masterKey !== masterKey ||
+        this.isLocked()
+      ) {
+        return {
+          userIdMasked: maskIdentifier(payload.userId),
+          site: payload.site,
+          siteId: payload.siteId,
+          obtainedAt: payload.obtainedAt,
+          persisted: false,
+          stale: true,
+        };
+      }
+      this._ramAuth = payload;
       persisted = true;
+    } else {
+      this._ramAuth = payload;
     }
     return {
       userIdMasked: maskIdentifier(payload.userId),
@@ -780,6 +1059,17 @@ export class PrivacyVault {
     };
   }
 
+  async clearAuthSession() {
+    const opEpoch = ++this._vaultEpoch;
+    const writeSeq = ++this._authWriteSeq;
+    this._ramAuth = null;
+    await this._idbDelete(STORE_SECRETS, SECRET_ID_AUTH, {
+      expectedEpoch: opEpoch,
+      expectedAuthWriteSeq: writeSeq,
+    });
+    return this._vaultEpoch === opEpoch && this._authWriteSeq === writeSeq;
+  }
+
   async hasAuthSession() {
     if (this._ramAuth) return true;
     const rec = await this._idbGet(STORE_SECRETS, SECRET_ID_AUTH);
@@ -787,22 +1077,35 @@ export class PrivacyVault {
   }
 
   async loadAuthSession() {
+    const opEpoch = this._vaultEpoch;
     if (this._ramAuth) {
       return { ...this._ramAuth };
     }
     const encrypted = await this._idbGet(STORE_SECRETS, SECRET_ID_AUTH);
+    if (this._vaultEpoch !== opEpoch) {
+      return null;
+    }
     if (!encrypted || !encrypted.ciphertext || !encrypted.iv) {
       return null;
     }
     const payload = await this._decryptJson(`secret:${SECRET_ID_AUTH}`, encrypted);
+    if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+      return null;
+    }
     this._ramAuth = payload;
     return { ...payload };
+  }
+
+  async getAuthSession() {
+    return this.loadAuthSession();
   }
 
   async saveDeveloperCert(certRecord) {
     if (!certRecord || !certRecord.certChainPem) {
       throw new Error('缺少开发调试证书 PEM');
     }
+    const opEpoch = this._vaultEpoch;
+    const masterKey = this._masterKey;
     const rec = {
       id: CERT_ID_DEV,
       certId: String(certRecord.certId || ''),
@@ -814,21 +1117,34 @@ export class PrivacyVault {
       site: certRecord.site === 'global' ? 'global' : 'cn',
       updatedAt: Date.now(),
     };
-    this._ramCert = rec;
-    if (this._masterKey) {
-      const enc = await this._encryptJson(`cert:${CERT_ID_DEV}`, rec);
-      await this._idbPut(STORE_CERTS, {
-        id: CERT_ID_DEV,
-        v: 2,
-        iv: enc.iv,
-        ciphertext: enc.ciphertext,
-        updatedAt: rec.updatedAt,
-      });
+    if (masterKey) {
+      const enc = await this._encryptJson(`cert:${CERT_ID_DEV}`, rec, masterKey);
+      if (this._vaultEpoch !== opEpoch || this._masterKey !== masterKey || this.isLocked()) {
+        return rec;
+      }
+      const wrote = await this._idbPut(
+        STORE_CERTS,
+        {
+          id: CERT_ID_DEV,
+          v: 2,
+          iv: enc.iv,
+          ciphertext: enc.ciphertext,
+          updatedAt: rec.updatedAt,
+        },
+        { expectedEpoch: opEpoch }
+      );
+      if (!wrote || this._vaultEpoch !== opEpoch || this._masterKey !== masterKey || this.isLocked()) {
+        return rec;
+      }
+      this._ramCert = rec;
+    } else {
+      this._ramCert = rec;
     }
     return rec;
   }
 
   async loadDeveloperCert() {
+    const opEpoch = this._vaultEpoch;
     if (this._ramCert) {
       return this._ramCert;
     }
@@ -836,15 +1152,32 @@ export class PrivacyVault {
       return null;
     }
     const encrypted = await this._idbGet(STORE_CERTS, CERT_ID_DEV);
+    if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+      return null;
+    }
     if (!encrypted || !encrypted.ciphertext) {
       return null;
     }
     const rec = await this._decryptJson(`cert:${CERT_ID_DEV}`, encrypted);
+    if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+      return null;
+    }
     this._ramCert = rec;
     return rec;
   }
 
+  async clearDeveloperCert() {
+    const opEpoch = this._vaultEpoch;
+    this._ramCert = null;
+    if (this._masterKey) {
+      await this._idbDelete(STORE_CERTS, CERT_ID_DEV, { expectedEpoch: opEpoch });
+    }
+    return true;
+  }
+
   async saveProfile(bundleName, udid, profileRecord) {
+    const opEpoch = this._vaultEpoch;
+    const masterKey = this._masterKey;
     const key = makeProfileCacheKey(bundleName, udid);
     const rec = {
       key,
@@ -862,23 +1195,39 @@ export class PrivacyVault {
         : [],
       updatedAt: Date.now(),
     };
-    this._ramProfiles.set(key, rec);
-    if (this._masterKey) {
+    if (masterKey) {
       // Hash key so even bundleName::udid is not stored in plaintext in IndexedDB
       const idbKey = await this._sha256Hex(this._encoder.encode(key));
-      const enc = await this._encryptJson(`profile:${idbKey}`, rec);
-      await this._idbPut(STORE_PROFILES, {
-        key: idbKey,
-        v: 2,
-        iv: enc.iv,
-        ciphertext: enc.ciphertext,
-        updatedAt: rec.updatedAt,
-      });
+      if (this._vaultEpoch !== opEpoch || this._masterKey !== masterKey || this.isLocked()) {
+        return rec;
+      }
+      const enc = await this._encryptJson(`profile:${idbKey}`, rec, masterKey);
+      if (this._vaultEpoch !== opEpoch || this._masterKey !== masterKey || this.isLocked()) {
+        return rec;
+      }
+      const wrote = await this._idbPut(
+        STORE_PROFILES,
+        {
+          key: idbKey,
+          v: 2,
+          iv: enc.iv,
+          ciphertext: enc.ciphertext,
+          updatedAt: rec.updatedAt,
+        },
+        { expectedEpoch: opEpoch }
+      );
+      if (!wrote || this._vaultEpoch !== opEpoch || this._masterKey !== masterKey || this.isLocked()) {
+        return rec;
+      }
+      this._ramProfiles.set(key, rec);
+    } else {
+      this._ramProfiles.set(key, rec);
     }
     return rec;
   }
 
   async loadProfile(bundleName, udid) {
+    const opEpoch = this._vaultEpoch;
     const key = makeProfileCacheKey(bundleName, udid);
     if (this._ramProfiles.has(key)) {
       return this._ramProfiles.get(key);
@@ -887,24 +1236,84 @@ export class PrivacyVault {
       return null;
     }
     const idbKey = await this._sha256Hex(this._encoder.encode(key));
+    if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+      return null;
+    }
     const encrypted = await this._idbGet(STORE_PROFILES, idbKey);
+    if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+      return null;
+    }
     if (!encrypted || !encrypted.ciphertext) {
       return null;
     }
     const rec = await this._decryptJson(`profile:${idbKey}`, encrypted);
+    if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+      return null;
+    }
     this._ramProfiles.set(key, rec);
     return rec;
   }
 
+  async deleteProfile(bundleName, udid) {
+    const key = makeProfileCacheKey(bundleName, udid);
+    this._ramProfiles.delete(key);
+    if (this._masterKey) {
+      const idbKey = await this._sha256Hex(this._encoder.encode(key));
+      await this._idbDelete(STORE_PROFILES, idbKey);
+    }
+    return true;
+  }
+
+  async deleteProfilesByProfileId(profileId) {
+    const cleanId = String(profileId || '').trim();
+    if (!cleanId) return 0;
+    let removed = 0;
+    for (const [key, rec] of Array.from(this._ramProfiles.entries())) {
+      if (rec && rec.profileId === cleanId) {
+        this._ramProfiles.delete(key);
+        if (this._masterKey) {
+          const idbKey = await this._sha256Hex(this._encoder.encode(key));
+          await this._idbDelete(STORE_PROFILES, idbKey);
+        }
+        removed += 1;
+      }
+    }
+    if (this._masterKey) {
+      const rows = await this._idbGetAll(STORE_PROFILES);
+      for (const row of rows) {
+        if (row && row.ciphertext && row.key) {
+          try {
+            const rec = await this._decryptJson(`profile:${row.key}`, row);
+            if (rec && rec.profileId === cleanId) {
+              this._ramProfiles.delete(rec.key);
+              await this._idbDelete(STORE_PROFILES, row.key);
+              removed += 1;
+            }
+          } catch {
+            // Ignore unreadable rows
+          }
+        }
+      }
+    }
+    return removed;
+  }
+
   async listProfiles() {
+    const opEpoch = this._vaultEpoch;
     if (!this._masterKey) {
       return Array.from(this._ramProfiles.values());
     }
     const rows = await this._idbGetAll(STORE_PROFILES);
+    if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+      return [];
+    }
     const out = [];
     for (const row of rows) {
       if (row && row.ciphertext && row.key) {
         const rec = await this._decryptJson(`profile:${row.key}`, row);
+        if (this._vaultEpoch !== opEpoch || this.isLocked()) {
+          return [];
+        }
         this._ramProfiles.set(rec.key, rec);
         out.push(rec);
       }
@@ -917,8 +1326,7 @@ export class PrivacyVault {
    * Removes Huawei tokens from RAM & IndexedDB while preserving wrapped keys, .cer & .p7b cache.
    */
   async logoutClearTokens({ notifyBridge = null } = {}) {
-    this._ramAuth = null;
-    await this._idbDelete(STORE_SECRETS, SECRET_ID_AUTH);
+    await this.clearAuthSession();
     let bridgeNotified = false;
     let bridgeError = null;
     if (typeof notifyBridge === 'function') {
@@ -942,6 +1350,8 @@ export class PrivacyVault {
    * then clears ALL RAM handles and ALL IndexedDB stores (including vault header).
    */
   async wipeAllIdentity({ deleteRemoteCert = false, onRemoteCertDelete = null } = {}) {
+    this._vaultEpoch += 1;
+    this._authWriteSeq += 1;
     let remoteAttempted = false;
     let remoteDeleted = false;
     let remoteError = null;

@@ -3,7 +3,7 @@
  * NEVER fetches http://127.0.0.1:41761 in the background (avoids Chrome 144 LNA prompt).
  */
 
-import { initInfoPopovers, initThemeSelector } from './info_popover.js';
+import { initInfoPopovers, initOriginGuard, initThemeSelector } from './info_popover.js';
 
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 
@@ -60,6 +60,7 @@ function initPages() {
 
   initThemeSelector(document);
   initInfoPopovers(document);
+  initOriginGuard(document);
 
   const root = document.getElementById('pages-root');
   if (!root) return;

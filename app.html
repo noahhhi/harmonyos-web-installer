@@ -47,6 +47,24 @@
     </div>
   </header>
 
+  <!-- Subtle Anti-Phishing Origin Guard -->
+  <div class="container origin-guard-wrap">
+    <div id="origin-guard" class="origin-guard is-warn" role="region" aria-label="来源安全核验">
+      <span class="origin-guard-dot" aria-hidden="true"></span>
+      <span id="origin-guard-text" class="origin-guard-text">核对地址栏为 noahhhi.github.io 或 http://127.0.0.1:41761/</span>
+      <button
+        class="info-btn"
+        type="button"
+        aria-label="了解更多"
+        aria-expanded="false"
+        aria-controls="popover-origin-security"
+        aria-haspopup="dialog"
+      >
+        <span class="info-btn-circle" aria-hidden="true">i</span>
+      </button>
+    </div>
+  </div>
+
   <!-- Global Notice -->
   <div id="notice-banner" class="container notice-wrap" hidden>
     <div id="notice-box" class="notice-box" role="status" aria-live="polite">
@@ -219,8 +237,41 @@
           <dl class="kv-grid">
             <div><dt>账号 ID</dt><dd id="auth-user-masked" class="mono">-</dd></div>
             <div><dt>服务区域</dt><dd id="auth-site-label">中国大陆</dd></div>
+            <div id="auth-expiry-row" class="kv-span-2">
+              <dt>会话有效期</dt>
+              <dd id="auth-expiry-text" class="tabular">约剩 30 天 · 自动静默续期</dd>
+            </div>
           </dl>
+
+          <div id="auth-verify-callout" class="inline-callout is-warn" role="status" hidden>
+            <p class="verify-callout-text">当前华为账号尚未完成免费个人开发者实名认证（¥0，手机 1–3 分钟完成）。</p>
+            <div class="btn-row btn-row-tight">
+              <a
+                id="btn-auth-enroll"
+                class="btn btn-primary btn-sm"
+                href="https://developer.huawei.com/consumer/cn/verified/enrollment"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                前往免费认证 ↗
+              </a>
+              <button id="btn-auth-verify-refresh" class="btn btn-secondary btn-sm" type="button">
+                认证完成，刷新状态
+              </button>
+            </div>
+          </div>
+
           <div class="btn-row">
+            <a
+              id="btn-auth-reauth"
+              class="btn btn-primary"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+            >
+              重新授权续约 ↗
+            </a>
             <button id="btn-auth-next" class="btn btn-primary" type="button">下一步：选包安装</button>
             <button id="btn-auth-refresh" class="btn btn-secondary" type="button">静默续期</button>
             <button id="btn-auth-logout" class="btn-link is-danger" type="button">退出登录</button>
@@ -332,13 +383,12 @@
           </div>
         </div>
 
-        <div id="install-error" class="inline-error" hidden></div>
-
         <!-- Inspected HAP Card -->
         <div id="hap-inspect-card" class="result-panel" hidden>
           <div class="card-head">
             <h3 id="hap-app-name">-</h3>
             <div class="meta-tags">
+              <span id="hap-profile-expiry-badge" class="status-text tabular" hidden></span>
               <span id="hap-version-badge" class="status-text is-accent">首次安装</span>
               <span id="hap-abi-badge" class="status-text is-good">架构兼容</span>
             </div>
@@ -353,6 +403,15 @@
             <div class="kv-span-2"><dt>签名前 SHA-256</dt><dd id="hap-before-sha" class="mono break-all">-</dd></div>
             <div class="kv-span-2"><dt>受限权限</dt><dd id="hap-acls" class="mono">无</dd></div>
           </dl>
+
+          <div id="profile-renewal-box" class="inline-callout is-warn" role="status" hidden>
+            <p id="profile-renewal-text" class="verify-callout-text"></p>
+            <div class="btn-row btn-row-tight">
+              <button id="btn-renew-profile" class="btn btn-primary btn-sm" type="button">
+                续签 Profile（保留原密钥，应用数据不丢失）
+              </button>
+            </div>
+          </div>
 
           <div id="sign-progress-wrap" class="progress-wrap" hidden>
             <div class="progress-head">
@@ -373,6 +432,7 @@
           <div class="card-head">
             <h3>签名完成</h3>
             <div class="meta-tags">
+              <span id="signed-expiry-badge" class="status-text tabular" hidden></span>
               <span id="signed-cache-badge" class="status-text is-good" hidden>命中本地缓存</span>
               <span id="signed-duration-badge" class="status-text tabular">- ms</span>
             </div>
@@ -404,6 +464,58 @@
           <div class="btn-row">
             <button id="btn-launch-app" class="btn btn-primary" type="button">打开应用</button>
             <button id="btn-install-another" class="btn btn-secondary" type="button">继续安装</button>
+          </div>
+        </div>
+
+        <div id="install-error" class="inline-error" role="alert" hidden></div>
+
+        <!-- Explicit Quota Recovery Card (409 CERT_QUOTA_EXCEEDED / PROFILE_QUOTA_EXCEEDED) -->
+        <section id="quota-recovery-box" class="result-panel is-warn quota-recovery-box" aria-labelledby="quota-recovery-title" hidden>
+          <div class="card-head quota-recovery-head">
+            <h3 id="quota-recovery-title">证书配额已满</h3>
+            <span id="quota-recovery-count" class="status-text is-warn tabular"></span>
+          </div>
+          <p id="quota-recovery-hint" class="muted-line quota-recovery-hint">可删除一条旧的 SBWeb 记录后重试</p>
+          <ul id="quota-recovery-list" class="quota-recovery-list" hidden></ul>
+          <p id="quota-recovery-empty" class="muted-line quota-recovery-empty" hidden></p>
+        </section>
+
+        <!-- Ordinary Huawei Account Real-Name Verification Guidance (realName === false / NO_DEVELOPER_TEAM / NOT_HARMONY_USER) -->
+        <div id="install-verify-callout" class="inline-callout is-warn" role="status" hidden>
+          <p class="verify-callout-text">当前华为账号尚未完成免费个人开发者实名认证（¥0，手机 1–3 分钟完成）。</p>
+          <div class="btn-row btn-row-tight">
+            <a
+              id="btn-install-enroll"
+              class="btn btn-primary btn-sm"
+              href="https://developer.huawei.com/consumer/cn/verified/enrollment"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              前往免费认证 ↗
+            </a>
+            <button id="btn-install-verify-refresh" class="btn btn-secondary btn-sm" type="button">
+              认证完成，刷新状态
+            </button>
+          </div>
+        </div>
+
+        <!-- Expired Huawei Session Quick Renewal in Step 4 -->
+        <div id="install-reauth-callout" class="inline-callout is-warn" role="status" hidden>
+          <p class="verify-callout-text">华为登录会话已过期，重新授权后即可继续本机签名。</p>
+          <div class="btn-row btn-row-tight">
+            <a
+              id="btn-install-reauth-link"
+              class="btn btn-primary btn-sm"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+            >
+              重新授权续约 ↗
+            </a>
+            <button id="btn-install-go-auth" class="btn btn-secondary btn-sm" type="button">
+              前往第 3 步续约
+            </button>
           </div>
         </div>
       </article>
@@ -488,8 +600,27 @@
     </aside>
   </main>
 
-  <!-- Accessible (i) Info Popovers (4 items) -->
+  <!-- Accessible (i) Info Popovers (5 items) -->
   <div id="info-backdrop" class="info-backdrop" hidden></div>
+
+  <div
+    id="popover-origin-security"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-origin-security-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-origin-security-title" class="info-popover-title">防钓鱼与开源安全提示</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p>确认终端配对码或输入口令保险库密码前，请务必核对地址栏仅为官方 GitHub Pages（<code>https://noahhhi.github.io</code>）或本机回环地址（<code>http://127.0.0.1:41761/</code>）。</p>
+      <p>切勿信任任何非官方域名上的克隆页、镜像站或第三方修改版，也绝不要在陌生域名下确认配对或输入口令。</p>
+      <p>本控制台采用严格内容安全策略（CSP）与纯本地 WebCrypto 签名，私钥与令牌永不离开本机。</p>
+    </div>
+  </div>
 
   <div
     id="popover-hdc-trust"

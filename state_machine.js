@@ -12,19 +12,65 @@
  *   short-lived RAM during an active AGC call).
  */
 
-import { base64ToBytes, bytesToBase64, maskIdentifier, isProfileUsable } from './vault.js';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  computeAuthSessionExpiry,
+  computeExpiryStatus,
+  computeSigningExpiryStatus,
+  maskIdentifier,
+  isProfileUsable,
+} from './vault.js';
 import { normalizeHapInspection, normalizeSignResult } from './signer_loader.js';
 
 export const STEP_KEYS = ['pair', 'hdc', 'auth', 'install'];
+
+export const HUAWEI_VERIFIED_ENROLLMENT_URL =
+  'https://developer.huawei.com/consumer/cn/verified/enrollment';
 
 const ALLOWED_HUAWEI_LOGIN_HOSTS = new Set([
   'devecostudio.huawei.com',
   'cn.devecostudio.huawei.com',
 ]);
 
+const ALLOWED_HUAWEI_ENROLLMENT_HOST = 'developer.huawei.com';
+const ALLOWED_HUAWEI_ENROLLMENT_PATH_RE =
+  /^\/consumer\/[a-z]{2}(?:-[a-z]{2})?\/verified\/enrollment\/?$/i;
+
+/**
+ * Strictly validates the official Huawei Personal Developer real-name verification URL.
+ */
+export function isValidHuaweiEnrollmentUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    return false;
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return false;
+  }
+  return (
+    parsed.protocol === 'https:' &&
+    parsed.port === '' &&
+    parsed.hostname.toLowerCase() === ALLOWED_HUAWEI_ENROLLMENT_HOST &&
+    ALLOWED_HUAWEI_ENROLLMENT_PATH_RE.test(parsed.pathname)
+  );
+}
+
+function normalizeRealName(val) {
+  return typeof val === 'boolean' ? val : null;
+}
+
+function normalizeNationalCode(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed || null;
+}
+
 /**
  * Strictly validates Huawei DevEco IDE OAuth login URLs before rendering or navigation.
- * Allowlists only https://(cn.)?devecostudio.huawei.com/console/DevEcoIDE/apply
+ * Allowlists only https://(cn.)?devecostudio.huawei.com/console/DevEcoIDE/apply (default HTTPS port only)
  * (plus loopback http://127.0.0.1:<port>/console/DevEcoIDE/apply ONLY when allowLoopbackMock=true).
  */
 export function isValidHuaweiLoginUrl(rawUrl, { allowLoopbackMock = false } = {}) {
@@ -34,13 +80,17 @@ export function isValidHuaweiLoginUrl(rawUrl, { allowLoopbackMock = false } = {}
   } catch {
     return false;
   }
-  if (parsed.username || parsed.password) {
+  if (parsed.username !== '' || parsed.password !== '') {
     return false;
   }
   if (parsed.pathname !== '/console/DevEcoIDE/apply') {
     return false;
   }
-  if (parsed.protocol === 'https:' && ALLOWED_HUAWEI_LOGIN_HOSTS.has(parsed.hostname.toLowerCase())) {
+  if (
+    parsed.protocol === 'https:' &&
+    parsed.port === '' &&
+    ALLOWED_HUAWEI_LOGIN_HOSTS.has(parsed.hostname.toLowerCase())
+  ) {
     return true;
   }
   if (
@@ -233,6 +283,12 @@ export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis
     if (!res.ok) {
       const err = new Error(data.error || data.message || `请求失败（HTTP ${res.status}）`);
       err.status = res.status;
+      if (typeof data.code === 'string' && data.code) {
+        err.code = data.code;
+      }
+      if (data.details && typeof data.details === 'object') {
+        err.details = data.details;
+      }
       err.data = data;
       throw err;
     }
@@ -281,6 +337,12 @@ export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis
       if (!res.ok) {
         const err = new Error(data.error || data.message || `安装失败（HTTP ${res.status}）`);
         err.status = res.status;
+        if (typeof data.code === 'string' && data.code) {
+          err.code = data.code;
+        }
+        if (data.details && typeof data.details === 'object') {
+          err.details = data.details;
+        }
         err.data = data;
         throw err;
       }
@@ -300,6 +362,8 @@ export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis
       requestJson('/api/agc/provision', { method: 'POST', sessionToken, body: payload }),
     agcCertDelete: (sessionToken, payload) =>
       requestJson('/api/agc/cert-delete', { method: 'POST', sessionToken, body: payload }),
+    agcProfileDelete: (sessionToken, payload) =>
+      requestJson('/api/agc/profile-delete', { method: 'POST', sessionToken, body: payload }),
   };
 }
 
@@ -332,9 +396,15 @@ export function createDemoTransport({ cryptoObj = globalThis.crypto } = {}) {
       authStarts: 0,
       authRefreshes: 0,
       provisionCalls: 0,
+      certsCreated: 0,
       certDeleteCalls: 0,
+      profileDeleteCalls: 0,
       installCalls: 0,
       launchCalls: 0,
+    },
+    demoAuthMeta: {
+      realName: true,
+      nationalCode: 'CN',
     },
     activeSessionToken: '',
     demoDevice: {
@@ -388,19 +458,36 @@ export function createDemoTransport({ cryptoObj = globalThis.crypto } = {}) {
       return true;
     },
 
-    completeDemoAuth(stateId) {
+    setDemoAuthMeta({ realName, nationalCode } = {}) {
+      if (realName !== undefined) {
+        state.demoAuthMeta.realName = normalizeRealName(realName);
+      }
+      if (nationalCode !== undefined) {
+        state.demoAuthMeta.nationalCode = normalizeNationalCode(nationalCode);
+      }
+    },
+
+    completeDemoAuth(stateId, opts = {}) {
       const rec = stateId
         ? state.authStates.get(stateId)
         : Array.from(state.authStates.values()).at(-1);
       if (!rec) return false;
+      const realName =
+        opts.realName !== undefined ? normalizeRealName(opts.realName) : state.demoAuthMeta.realName;
+      const nationalCode =
+        opts.nationalCode !== undefined
+          ? normalizeNationalCode(opts.nationalCode)
+          : state.demoAuthMeta.nationalCode;
       rec.status = 'authorized';
       rec.session = {
-        jwtToken: `demo_jwt_${randomCode(20)}`,
+        jwtToken: opts.jwtToken || `demo_jwt_${randomCode(20)}`,
         accessToken: `demo_atk_${randomCode(20)}`,
         userId: '8800123456789001',
         siteId: rec.site === 'global' ? '7' : '1',
         site: rec.site,
-        obtainedAt: Date.now(),
+        obtainedAt: Number.isFinite(opts.obtainedAt) ? opts.obtainedAt : Date.now(),
+        ...(realName !== null ? { realName } : {}),
+        ...(nationalCode !== null ? { nationalCode } : {}),
       };
       return true;
     },
@@ -570,13 +657,21 @@ export function createDemoTransport({ cryptoObj = globalThis.crypto } = {}) {
       if (!jwtToken || !String(jwtToken).startsWith('demo_jwt_')) {
         const err = new Error('令牌已失效，请重新登录华为开发者账号');
         err.status = 401;
+        err.code = 'TOKEN_EXPIRED';
         throw err;
       }
-      return {
+      const res = {
         accessToken: `demo_atk_ref_${randomCode(16)}`,
         userId: '8800123456789001',
         siteId: siteId || '1',
       };
+      if (state.demoAuthMeta.realName !== null) {
+        res.realName = state.demoAuthMeta.realName;
+      }
+      if (state.demoAuthMeta.nationalCode !== null) {
+        res.nationalCode = state.demoAuthMeta.nationalCode;
+      }
+      return res;
     },
 
     async authLogout(sessionToken) {
@@ -594,7 +689,16 @@ export function createDemoTransport({ cryptoObj = globalThis.crypto } = {}) {
         err.status = 401;
         throw err;
       }
+      if (payload.requireReuseCert && !payload.reuseCertId) {
+        const err = new Error('原调试证书已失效或不存在，无法保密钥续签；请重新签发新证书。');
+        err.status = 409;
+        err.code = 'CERT_NOT_REUSABLE';
+        throw err;
+      }
       const now = Date.now();
+      if (!payload.reuseCertId) {
+        state.stats.certsCreated += 1;
+      }
       const certId = payload.reuseCertId || `cert_demo_${randomCode(8)}`;
       const teamId = 'team_demo_001';
       const certChainPem = [
@@ -625,13 +729,19 @@ export function createDemoTransport({ cryptoObj = globalThis.crypto } = {}) {
     async agcCertDelete(sessionToken, payload) {
       requireSession(sessionToken);
       state.stats.certDeleteCalls += 1;
-      return { ok: true, deletedCertId: payload?.certId || '' };
+      return { ok: true, certId: payload?.certId || '', deletedCertId: payload?.certId || '' };
+    },
+
+    async agcProfileDelete(sessionToken, payload) {
+      requireSession(sessionToken);
+      state.stats.profileDeleteCalls += 1;
+      return { ok: true, profileId: payload?.profileId || '' };
     },
   };
 }
 
 export class InstallerController {
-  constructor({ mode = 'live', transport, vault, signer, onChange = null } = {}) {
+  constructor({ mode = 'live', transport, vault, signer, onChange = null, nowFn = null } = {}) {
     if (!transport) throw new Error('transport is required');
     if (!vault) throw new Error('vault is required');
     if (!signer) throw new Error('signer is required');
@@ -641,6 +751,7 @@ export class InstallerController {
     this.vault = vault;
     this.signer = signer;
     this.onChange = typeof onChange === 'function' ? onChange : () => {};
+    this._now = typeof nowFn === 'function' ? nowFn : () => Date.now();
 
     // Memory-only sensitive runtime state (NEVER persisted in localStorage/sessionStorage)
     this._sessionToken = '';
@@ -653,7 +764,43 @@ export class InstallerController {
     this._selectedFile = null;
     this._signedBlob = null;
 
+    // Monotonic epoch invalidating in-flight async auth ops on lock/logout/wipe/reset
+    // plus single-flight map coalescing concurrent BroadcastChannel + timer auth polls.
+    this._authOpEpoch = 0;
+    this._lastAuthEpochReason = '';
+    this._inFlightAuthPolls = new Map();
+
     this.state = this._createInitialState();
+  }
+
+  _bumpAuthOpEpoch(reason = '') {
+    this._authOpEpoch += 1;
+    this._lastAuthEpochReason = reason;
+    this._inFlightAuthPolls.clear();
+    return this._authOpEpoch;
+  }
+
+  _isAuthOpStale(opEpoch, { wasVaultUnlocked = false } = {}) {
+    if (this._authOpEpoch !== opEpoch) return true;
+    if (!this._sessionToken) return true;
+    if (this.state.auth.status === 'locked') return true;
+    if (wasVaultUnlocked && !this.vault.isPersistentUnlocked()) return true;
+    return false;
+  }
+
+  reset() {
+    this._bumpAuthOpEpoch('reset');
+    this._sessionToken = '';
+    this._activeJwtToken = '';
+    this._activeAccessToken = '';
+    this._activeUserId = '';
+    this._activeSiteId = '1';
+    this._activeSite = 'cn';
+    this._persistAuthTokens = false;
+    this._selectedFile = null;
+    this._signedBlob = null;
+    this.state = this._createInitialState();
+    this._emit();
   }
 
   _createInitialState() {
@@ -683,9 +830,19 @@ export class InstallerController {
         stateId: '',
         loginUrl: '',
         expiresAt: 0,
+        reauthStateId: '',
+        reauthLoginUrl: '',
+        reauthExpiresAt: 0,
         userIdMasked: '',
         siteId: '1',
         obtainedAt: 0,
+        realName: null, // boolean | null
+        nationalCode: null, // string | null
+        needsDeveloperVerification: false,
+        verificationReason: '',
+        enrollmentUrl: HUAWEI_VERIFIED_ENROLLMENT_URL,
+        sessionExpiry: null,
+        needsReauth: false,
         reusedSingleLogin: false,
         persistedInVault: false,
         passphraseProtected: false,
@@ -696,13 +853,16 @@ export class InstallerController {
         hap: null,
         existingBundle: null,
         abiCheck: null,
+        profileExpiry: null,
         usedCachedProfile: false,
         signProgress: { percent: 0, phase: '' },
         signed: null,
         receipt: null,
         launch: null,
         error: '',
+        errorCode: '',
       },
+      quotaRecovery: null,
       vaultSummary: null,
     };
   }
@@ -714,6 +874,24 @@ export class InstallerController {
   getSnapshot() {
     return {
       ...this.state,
+      auth: {
+        ...this.state.auth,
+        sessionExpiry: this.state.auth.sessionExpiry
+          ? { ...this.state.auth.sessionExpiry }
+          : null,
+      },
+      install: {
+        ...this.state.install,
+        profileExpiry: this.state.install.profileExpiry
+          ? { ...this.state.install.profileExpiry }
+          : null,
+      },
+      quotaRecovery: this.state.quotaRecovery
+        ? {
+            ...this.state.quotaRecovery,
+            candidates: this.state.quotaRecovery.candidates.map((item) => ({ ...item })),
+          }
+        : null,
       hasSessionToken: Boolean(this._sessionToken),
     };
   }
@@ -916,6 +1094,7 @@ export class InstallerController {
     if (this._sessionToken) {
       await this.restoreAuthFromVault({ silent: true });
     }
+    await this.refreshSelectedProfileExpiry();
     if (res.orphanedSessionCert) {
       this.setNotice(
         'warn',
@@ -932,16 +1111,39 @@ export class InstallerController {
     return res;
   }
 
+  async lockVault() {
+    return this.lockVaultSession();
+  }
+
   async lockVaultSession() {
+    const lockEpoch = this._bumpAuthOpEpoch('lock');
     this.vault.lockVault();
     this._activeJwtToken = '';
     this._activeAccessToken = '';
     this._activeUserId = '';
     this.state.auth = {
       ...this.state.auth,
-      status: (await this.vault.getPersistenceState()) === 'locked' ? 'locked' : 'idle',
+      status: 'locked',
+      stateId: '',
+      loginUrl: '',
+      expiresAt: 0,
+      reauthStateId: '',
+      reauthLoginUrl: '',
+      reauthExpiresAt: 0,
+      userIdMasked: '',
+      obtainedAt: 0,
+      sessionExpiry: null,
+      needsReauth: false,
       reusedSingleLogin: false,
+      error: '',
     };
+    this.state.install.profileExpiry = null;
+    this.state.quotaRecovery = null;
+    const pState = await this.vault.getPersistenceState();
+    if (this._authOpEpoch !== lockEpoch) {
+      return;
+    }
+    this.state.auth.status = pState === 'locked' ? 'locked' : 'idle';
     await this.refreshVaultSummary();
     this.setNotice('accent', '已锁定保险箱并清除内存中解封的密钥与令牌句柄。');
   }
@@ -952,14 +1154,30 @@ export class InstallerController {
     this._persistAuthTokens = Boolean(persist);
   }
 
-  async restoreAuthFromVault({ silent = false, passphrase = '' } = {}) {
+  async refreshAuth({ silent = false, passphrase = '' } = {}) {
+    return this.restoreAuthFromVault({ silent, passphrase, explicitRefresh: !silent });
+  }
+
+  async restoreAuthFromVault({ silent = false, passphrase = '', explicitRefresh = false } = {}) {
     if (!this._sessionToken) return { restored: false, reason: 'not_paired' };
+    const opEpoch = this._authOpEpoch;
+    let wasVaultUnlocked = this.vault.isPersistentUnlocked();
 
     if (passphrase && !this.vault.isPersistentUnlocked()) {
       try {
         await this.vault.unlockVault(passphrase);
+        if (this._authOpEpoch !== opEpoch || !this._sessionToken) {
+          return { restored: false, reason: 'cancelled' };
+        }
+        wasVaultUnlocked = this.vault.isPersistentUnlocked();
         await this.refreshVaultSummary();
+        if (this._authOpEpoch !== opEpoch || !this._sessionToken) {
+          return { restored: false, reason: 'cancelled' };
+        }
       } catch (err) {
+        if (this._authOpEpoch !== opEpoch) {
+          return { restored: false, reason: 'cancelled' };
+        }
         this.state.auth.status = 'locked';
         this.state.auth.error = err instanceof Error ? err.message : String(err);
         this._emit();
@@ -969,37 +1187,71 @@ export class InstallerController {
 
     // Fast path: reuse RAM-only jwtToken within the same browser session
     if (this._activeJwtToken) {
+      const jwtToken = this._activeJwtToken;
+      const siteId = this._activeSiteId || '1';
+      const activeUserId = this._activeUserId || '';
+      const activeSite = this._activeSite || 'cn';
+      const persistedFlag = this.state.auth.persistedInVault;
       try {
         const refreshed = await this.transport.authRefresh(this._sessionToken, {
-          jwtToken: this._activeJwtToken,
-          siteId: this._activeSiteId || '1',
+          jwtToken,
+          siteId,
         });
+        if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+          return { restored: false, reason: 'cancelled' };
+        }
+        const realName =
+          refreshed.realName !== undefined
+            ? normalizeRealName(refreshed.realName)
+            : this.state.auth.realName;
+        const nationalCode =
+          refreshed.nationalCode !== undefined
+            ? normalizeNationalCode(refreshed.nationalCode)
+            : this.state.auth.nationalCode;
         const updated = {
-          jwtToken: refreshed.jwtToken || this._activeJwtToken,
+          jwtToken: refreshed.jwtToken || jwtToken,
           accessToken: refreshed.accessToken,
-          userId: refreshed.userId || this._activeUserId || '',
-          siteId: refreshed.siteId || this._activeSiteId || '1',
-          site: this._activeSite || 'cn',
-          obtainedAt: this.state.auth.obtainedAt || Date.now(),
+          userId: refreshed.userId || activeUserId,
+          siteId: refreshed.siteId || siteId,
+          site: activeSite,
+          obtainedAt: this.state.auth.obtainedAt || this._now(),
+          ...(realName !== null ? { realName } : {}),
+          ...(nationalCode !== null ? { nationalCode } : {}),
         };
-        if (this.state.auth.persistedInVault && this.vault.isPersistentUnlocked()) {
-          await this.vault.saveAuthSession(updated);
+        if (persistedFlag && this.vault.isPersistentUnlocked()) {
+          if (this._authOpEpoch !== opEpoch || this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+            return { restored: false, reason: 'cancelled' };
+          }
+          const saved = await this.vault.saveAuthSession(updated);
+          if (
+            this._authOpEpoch !== opEpoch ||
+            this._isAuthOpStale(opEpoch, { wasVaultUnlocked }) ||
+            saved?.stale
+          ) {
+            return { restored: false, reason: 'cancelled' };
+          }
+        }
+        if (this._authOpEpoch !== opEpoch || this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+          return { restored: false, reason: 'cancelled' };
         }
         this._applyAuthorizedSession(updated, true, {
-          persistedInVault: this.state.auth.persistedInVault,
+          persistedInVault: persistedFlag,
           passphraseProtected: this.vault.isPersistentUnlocked(),
+          clearVerificationOnRefresh: explicitRefresh && realName !== false,
+          stayOnCurrentStep: this.state.activeStep === 'install',
         });
-        return { restored: true };
+        return { restored: true, realName: this.state.auth.realName };
       } catch (err) {
-        this._activeAccessToken = '';
-        this._activeJwtToken = '';
-        this.state.auth.status = 'expired';
-        this.state.auth.error = silent
-          ? '本次会话的华为登录态已过期，请重新授权一次。'
-          : err instanceof Error
-            ? err.message
-            : String(err);
-        this._emit();
+        if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+          return { restored: false, reason: 'cancelled' };
+        }
+        this._markAuthExpired(
+          silent
+            ? '本次会话的华为登录态已过期，请重新授权一次。'
+            : err instanceof Error
+              ? err.message
+              : String(err)
+        );
         return { restored: false, reason: 'expired' };
       }
     }
@@ -1010,6 +1262,9 @@ export class InstallerController {
 
     const pState = await this.vault.getPersistenceState();
     const hasStoredAuth = await this.vault.hasAuthSession();
+    if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+      return { restored: false, reason: 'cancelled' };
+    }
     if (!hasStoredAuth) {
       this.state.auth.status = 'idle';
       this._emit();
@@ -1029,10 +1284,16 @@ export class InstallerController {
     try {
       stored = await this.vault.loadAuthSession();
     } catch (err) {
+      if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+        return { restored: false, reason: 'cancelled' };
+      }
       this.state.auth.status = 'error';
       this.state.auth.error = err instanceof Error ? err.message : String(err);
       this._emit();
       return { restored: false, reason: 'decrypt_failed' };
+    }
+    if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+      return { restored: false, reason: 'cancelled' };
     }
     if (!stored || !stored.jwtToken) {
       this.state.auth.status = 'idle';
@@ -1045,90 +1306,254 @@ export class InstallerController {
         jwtToken: stored.jwtToken,
         siteId: stored.siteId || '1',
       });
+      if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+        return { restored: false, reason: 'cancelled' };
+      }
+      const realName =
+        refreshed.realName !== undefined
+          ? normalizeRealName(refreshed.realName)
+          : normalizeRealName(stored.realName);
+      const nationalCode =
+        refreshed.nationalCode !== undefined
+          ? normalizeNationalCode(refreshed.nationalCode)
+          : normalizeNationalCode(stored.nationalCode);
       const updatedSession = {
         jwtToken: refreshed.jwtToken || stored.jwtToken,
         accessToken: refreshed.accessToken,
         userId: refreshed.userId || stored.userId || '',
         siteId: refreshed.siteId || stored.siteId || '1',
         site: stored.site || (stored.siteId === '7' ? 'global' : 'cn'),
-        obtainedAt: stored.obtainedAt || Date.now(),
+        obtainedAt: stored.obtainedAt || this._now(),
+        ...(realName !== null ? { realName } : {}),
+        ...(nationalCode !== null ? { nationalCode } : {}),
       };
+      if (this._authOpEpoch !== opEpoch || this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+        return { restored: false, reason: 'cancelled' };
+      }
       const saved = await this.vault.saveAuthSession(updatedSession);
+      if (
+        this._authOpEpoch !== opEpoch ||
+        this._isAuthOpStale(opEpoch, { wasVaultUnlocked }) ||
+        saved?.stale
+      ) {
+        return { restored: false, reason: 'cancelled' };
+      }
       this._applyAuthorizedSession(updatedSession, true, {
         persistedInVault: saved.persisted,
         passphraseProtected: saved.persisted,
+        clearVerificationOnRefresh: explicitRefresh && realName !== false,
+        stayOnCurrentStep: this.state.activeStep === 'install',
       });
       await this.refreshVaultSummary();
-      return { restored: true };
+      return { restored: true, realName: this.state.auth.realName };
     } catch (err) {
-      this._activeAccessToken = '';
-      this._activeJwtToken = '';
-      this.state.auth.status = 'expired';
-      this.state.auth.error = silent
-        ? '本机保存的华为登录态已过期，请重新授权一次。'
-        : err instanceof Error
-          ? err.message
-          : String(err);
-      this._emit();
+      if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+        return { restored: false, reason: 'cancelled' };
+      }
+      this._markAuthExpired(
+        silent
+          ? '本机保存的华为登录态已过期，请重新授权一次。'
+          : err instanceof Error
+            ? err.message
+            : String(err)
+      );
       return { restored: false, reason: 'expired' };
     }
+  }
+
+  _markAuthExpired(errorMessage) {
+    this._activeAccessToken = '';
+    this._activeJwtToken = '';
+    this.state.auth = {
+      ...this.state.auth,
+      status: 'expired',
+      needsReauth: true,
+      reauthStateId: '',
+      reauthLoginUrl: '',
+      reauthExpiresAt: 0,
+      sessionExpiry: {
+        hasExpiry: true,
+        expiresAtMs: this._now(),
+        remainingMs: 0,
+        remainingDays: 0,
+        isExpired: true,
+        isNearExpiry: false,
+        estimated: false,
+        needsReauth: true,
+        label: '登录已过期 · 请重新授权',
+        tone: 'danger',
+      },
+      error: errorMessage || '华为登录会话已过期，请重新授权续约。',
+    };
+    this._emit();
   }
 
   _applyAuthorizedSession(
     session,
     reusedSingleLogin,
-    { persistedInVault = false, passphraseProtected = false } = {}
+    {
+      persistedInVault = false,
+      passphraseProtected = false,
+      clearVerificationOnRefresh = false,
+      stayOnCurrentStep = false,
+    } = {}
   ) {
     this._activeJwtToken = session.jwtToken || '';
     this._activeAccessToken = session.accessToken;
     this._activeUserId = session.userId || '';
     this._activeSiteId = session.siteId || (session.site === 'global' ? '7' : '1');
     this._activeSite = session.site || (this._activeSiteId === '7' ? 'global' : 'cn');
+
+    const realName = normalizeRealName(session.realName);
+    const nationalCode = normalizeNationalCode(session.nationalCode);
+    const obtainedAt = Number.isFinite(session.obtainedAt) ? session.obtainedAt : this._now();
+    const sessionExpiry = computeAuthSessionExpiry(
+      { ...session, obtainedAt },
+      { nowMs: this._now() }
+    );
+    const needsReauth = Boolean(sessionExpiry && sessionExpiry.needsReauth);
+
+    let needsDeveloperVerification = false;
+    let verificationReason = '';
+    if (realName === false) {
+      needsDeveloperVerification = true;
+      verificationReason = 'UNVERIFIED_REALNAME';
+    } else if (realName === true || clearVerificationOnRefresh) {
+      needsDeveloperVerification = false;
+      verificationReason = '';
+      if (
+        this.state.install.status === 'error' &&
+        (this.state.install.errorCode === 'NO_DEVELOPER_TEAM' ||
+          this.state.install.errorCode === 'NOT_HARMONY_USER' ||
+          this.state.install.errorCode === 'REAL_NAME_REQUIRED')
+      ) {
+        this.state.install.error = '';
+        this.state.install.errorCode = '';
+        this.state.install.status = this.state.install.hap ? 'ready_to_sign' : 'idle';
+      }
+    } else if (reusedSingleLogin && this.state.auth.needsDeveloperVerification) {
+      needsDeveloperVerification = true;
+      verificationReason = this.state.auth.verificationReason;
+    }
+
+    if (
+      this.state.install.status === 'error' &&
+      this.state.install.errorCode === 'TOKEN_EXPIRED'
+    ) {
+      this.state.install.error = '';
+      this.state.install.errorCode = '';
+      this.state.install.status = this.state.install.hap ? 'ready_to_sign' : 'idle';
+    }
+
     this.state.auth = {
       status: 'authorized',
       site: this._activeSite,
       stateId: '',
       loginUrl: '',
       expiresAt: 0,
+      reauthStateId: '',
+      reauthLoginUrl: '',
+      reauthExpiresAt: 0,
       userIdMasked: maskIdentifier(session.userId, 4, 4),
       siteId: this._activeSiteId,
-      obtainedAt: session.obtainedAt || Date.now(),
+      obtainedAt,
+      realName,
+      nationalCode,
+      needsDeveloperVerification,
+      verificationReason,
+      enrollmentUrl: HUAWEI_VERIFIED_ENROLLMENT_URL,
+      sessionExpiry,
+      needsReauth,
       reusedSingleLogin: Boolean(reusedSingleLogin),
       persistedInVault: Boolean(persistedInVault),
       passphraseProtected: Boolean(passphraseProtected),
       error: '',
     };
-    if (this.state.hdc.status === 'connected') {
+    if (this.state.hdc.status === 'connected' && !needsDeveloperVerification && !stayOnCurrentStep) {
       this.state.activeStep = 'install';
     }
     this._emit();
+  }
+
+  /**
+   * Auto-arms a fresh /api/auth/start URL while keeping an existing authorized session active
+   * (used when jwtToken is near expiry < 3 days so the user has a 1-tap renewal link).
+   */
+  async prepareReauthLink(site = this.state.auth.site || 'cn') {
+    if (!this._sessionToken) {
+      throw new Error('请先完成第 1 步本机配对');
+    }
+    if (this.state.auth.status !== 'authorized') {
+      return { status: this.state.auth.status, cancelled: true };
+    }
+    const opEpoch = this._authOpEpoch;
+    const wasVaultUnlocked = this.vault.isPersistentUnlocked();
+    const chosenSite = site === 'global' ? 'global' : 'cn';
+    const res = await this.transport.authStart(this._sessionToken, chosenSite);
+    if (
+      this._isAuthOpStale(opEpoch, { wasVaultUnlocked }) ||
+      this.state.auth.status !== 'authorized'
+    ) {
+      return { status: this.state.auth.status, cancelled: true };
+    }
+    if (!isValidHuaweiLoginUrl(res.loginUrl)) {
+      throw new Error('拒绝跳转非官方华为授权地址（仅允许 devecostudio.huawei.com）');
+    }
+    this.state.auth = {
+      ...this.state.auth,
+      reauthStateId: res.stateId,
+      reauthLoginUrl: res.loginUrl,
+      reauthExpiresAt: res.expiresAt || this._now() + 5 * 60 * 1000,
+    };
+    this._emit();
+    return res;
   }
 
   async startAuth(site = 'cn', { persistTokens = this._persistAuthTokens, passphrase = '' } = {}) {
     if (!this._sessionToken) {
       throw new Error('请先完成第 1 步本机配对');
     }
+    const opEpoch = this._authOpEpoch;
+    let wasVaultUnlocked = this.vault.isPersistentUnlocked();
+
     this._persistAuthTokens = Boolean(persistTokens);
     if (this._persistAuthTokens && !this.vault.isPersistentUnlocked()) {
       if (!passphrase) {
         throw new Error('跨重启保存登录令牌必须先解锁或设置本地保险箱口令（PBKDF2-SHA256）');
       }
       await this.vault.unlockVault(passphrase);
+      if (this._authOpEpoch !== opEpoch || !this._sessionToken) {
+        return { status: this.state.auth.status, cancelled: true };
+      }
+      wasVaultUnlocked = this.vault.isPersistentUnlocked();
       await this.refreshVaultSummary();
+      if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+        return { status: this.state.auth.status, cancelled: true };
+      }
+    } else if (this.state.auth.status === 'locked') {
+      return { status: 'locked', cancelled: true };
     }
 
     const chosenSite = site === 'global' ? 'global' : 'cn';
+    const preserveReauth = this.state.auth.needsReauth || this.state.auth.status === 'expired';
     this.state.auth = {
       ...this.state.auth,
       status: 'pending',
       site: chosenSite,
+      needsReauth: preserveReauth,
       error: '',
     };
     this._emit();
     try {
       const res = await this.transport.authStart(this._sessionToken, chosenSite);
+      if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+        return { status: this.state.auth.status, cancelled: true };
+      }
       if (!isValidHuaweiLoginUrl(res.loginUrl)) {
         throw new Error('拒绝跳转非官方华为授权地址（仅允许 devecostudio.huawei.com）');
+      }
+      if (this.state.auth.status === 'authorized') {
+        return { status: 'authorized', cancelled: true };
       }
       this.state.auth = {
         ...this.state.auth,
@@ -1136,12 +1561,16 @@ export class InstallerController {
         site: chosenSite,
         stateId: res.stateId,
         loginUrl: res.loginUrl,
-        expiresAt: res.expiresAt || Date.now() + 5 * 60 * 1000,
+        expiresAt: res.expiresAt || this._now() + 5 * 60 * 1000,
+        needsReauth: preserveReauth,
         error: '',
       };
       this._emit();
       return res;
     } catch (err) {
+      if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+        return { status: this.state.auth.status, cancelled: true };
+      }
       const msg = err instanceof Error ? err.message : String(err);
       this.state.auth.status = 'error';
       this.state.auth.error = msg;
@@ -1150,77 +1579,290 @@ export class InstallerController {
     }
   }
 
-  async pollAuthOnce(explicitStateId = '') {
-    if (!this._sessionToken) return { status: 'idle' };
-    const stateId = explicitStateId || this.state.auth.stateId;
-    if (!stateId) return { status: this.state.auth.status };
+  pollReauthOnce(explicitStateId = '') {
+    if (!this._sessionToken) return Promise.resolve({ status: 'idle' });
+    if (this.state.auth.status === 'locked') return Promise.resolve({ status: 'locked' });
+    if (this.state.auth.status !== 'authorized') {
+      return Promise.resolve({ status: this.state.auth.status });
+    }
 
-    const res = await this.transport.authPoll(this._sessionToken, stateId);
-    if (res.status === 'authorized' && res.session) {
-      const session = {
-        ...res.session,
-        site: res.session.site || this.state.auth.site || (res.session.siteId === '7' ? 'global' : 'cn'),
-        obtainedAt: res.session.obtainedAt || Date.now(),
-      };
-      let persistedInVault = false;
-      if (this._persistAuthTokens && this.vault.isPersistentUnlocked()) {
-        const saved = await this.vault.saveAuthSession(session);
-        persistedInVault = saved.persisted;
+    const activeReauthId = this.state.auth.reauthStateId;
+    const stateId = explicitStateId || activeReauthId;
+    if (!stateId || !activeReauthId || stateId !== activeReauthId) {
+      return Promise.resolve({ status: this.state.auth.status, stale: true });
+    }
+
+    const opEpoch = this._authOpEpoch;
+    const wasVaultUnlocked = this.vault.isPersistentUnlocked();
+    const flightKey = `reauth:${opEpoch}:${stateId}`;
+    const existing = this._inFlightAuthPolls.get(flightKey);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = (async () => {
+      try {
+        const res = await this.transport.authPoll(this._sessionToken, stateId);
+        if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+          return { status: this.state.auth.status, cancelled: true };
+        }
+        // Ignore stale/expired response if reauthStateId was already cleared or superseded
+        if (this.state.auth.status !== 'authorized' || this.state.auth.reauthStateId !== stateId) {
+          return { status: this.state.auth.status, stale: true };
+        }
+
+        if (res.status === 'authorized' && res.session) {
+          const realName = normalizeRealName(res.session.realName);
+          const nationalCode = normalizeNationalCode(res.session.nationalCode);
+          const session = {
+            ...res.session,
+            site:
+              res.session.site ||
+              this.state.auth.site ||
+              (res.session.siteId === '7' ? 'global' : 'cn'),
+            obtainedAt: Number.isFinite(res.session.obtainedAt)
+              ? res.session.obtainedAt
+              : this._now(),
+            ...(realName !== null ? { realName } : {}),
+            ...(nationalCode !== null ? { nationalCode } : {}),
+          };
+          let persistedInVault = false;
+          const shouldPersist =
+            (this._persistAuthTokens || this.state.auth.persistedInVault) &&
+            this.vault.isPersistentUnlocked();
+          if (shouldPersist) {
+            if (this._authOpEpoch !== opEpoch || this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+              return { status: this.state.auth.status, cancelled: true };
+            }
+            const saved = await this.vault.saveAuthSession(session);
+            if (
+              this._authOpEpoch !== opEpoch ||
+              this._isAuthOpStale(opEpoch, { wasVaultUnlocked }) ||
+              saved?.stale
+            ) {
+              return { status: this.state.auth.status, cancelled: true };
+            }
+            persistedInVault = saved.persisted;
+          }
+          if (this._authOpEpoch !== opEpoch || this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+            return { status: this.state.auth.status, cancelled: true };
+          }
+          this._applyAuthorizedSession(session, false, {
+            persistedInVault,
+            passphraseProtected: persistedInVault,
+            stayOnCurrentStep: this.state.activeStep === 'install',
+          });
+          await this.refreshVaultSummary();
+          return { status: 'authorized' };
+        }
+
+        if (res.status === 'expired' || res.status === 'error') {
+          if (this.state.auth.reauthStateId === stateId) {
+            this.state.auth.reauthStateId = '';
+            this.state.auth.reauthLoginUrl = '';
+            this.state.auth.reauthExpiresAt = 0;
+            this._emit();
+          }
+        }
+        return res;
+      } finally {
+        if (this._inFlightAuthPolls.get(flightKey) === promise) {
+          this._inFlightAuthPolls.delete(flightKey);
+        }
       }
-      this._applyAuthorizedSession(session, false, {
-        persistedInVault,
-        passphraseProtected: persistedInVault,
-      });
-      await this.refreshVaultSummary();
-      return { status: 'authorized' };
+    })();
+
+    this._inFlightAuthPolls.set(flightKey, promise);
+    return promise;
+  }
+
+  pollAuthOnce(explicitStateId = '') {
+    if (!this._sessionToken) return Promise.resolve({ status: 'idle' });
+    if (this.state.auth.status === 'locked') return Promise.resolve({ status: 'locked' });
+
+    const activePrimaryId = this.state.auth.stateId;
+    const activeReauthId = this.state.auth.reauthStateId;
+
+    // Route reauth polling through single-flight pollReauthOnce
+    if (
+      this.state.auth.status === 'authorized' &&
+      activeReauthId &&
+      (!explicitStateId || explicitStateId === activeReauthId)
+    ) {
+      return this.pollReauthOnce(explicitStateId || activeReauthId);
     }
-    if (res.status === 'expired' || res.status === 'error') {
-      this.state.auth.status = res.status;
-      this.state.auth.error = res.error || '华为授权会话已超时，请重新点击登录。';
-      this._emit();
+
+    // Primary auth already authorized: ignore stale/expired polls and never regress
+    if (this.state.auth.status === 'authorized') {
+      return Promise.resolve({ status: 'authorized' });
     }
-    return res;
+
+    const stateId = explicitStateId || activePrimaryId;
+    if (!stateId) return Promise.resolve({ status: this.state.auth.status });
+
+    // Ignore stale explicitStateId superseded by a newer stateId
+    if (explicitStateId && activePrimaryId && explicitStateId !== activePrimaryId) {
+      return Promise.resolve({ status: this.state.auth.status, stale: true });
+    }
+
+    const opEpoch = this._authOpEpoch;
+    const wasVaultUnlocked = this.vault.isPersistentUnlocked();
+    const flightKey = `primary:${opEpoch}:${stateId}`;
+    const existing = this._inFlightAuthPolls.get(flightKey);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = (async () => {
+      try {
+        const res = await this.transport.authPoll(this._sessionToken, stateId);
+        if (this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+          return { status: this.state.auth.status, cancelled: true };
+        }
+        // Never regress once authorized or superseded by a newer stateId
+        if (this.state.auth.status === 'authorized') {
+          return { status: 'authorized' };
+        }
+        if (this.state.auth.stateId && this.state.auth.stateId !== stateId) {
+          return { status: this.state.auth.status, stale: true };
+        }
+
+        if (res.status === 'authorized' && res.session) {
+          const realName = normalizeRealName(res.session.realName);
+          const nationalCode = normalizeNationalCode(res.session.nationalCode);
+          const session = {
+            ...res.session,
+            site:
+              res.session.site ||
+              this.state.auth.site ||
+              (res.session.siteId === '7' ? 'global' : 'cn'),
+            obtainedAt: Number.isFinite(res.session.obtainedAt)
+              ? res.session.obtainedAt
+              : this._now(),
+            ...(realName !== null ? { realName } : {}),
+            ...(nationalCode !== null ? { nationalCode } : {}),
+          };
+          let persistedInVault = false;
+          const shouldPersist =
+            (this._persistAuthTokens || this.state.auth.persistedInVault) &&
+            this.vault.isPersistentUnlocked();
+          if (shouldPersist) {
+            if (this._authOpEpoch !== opEpoch || this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+              return { status: this.state.auth.status, cancelled: true };
+            }
+            const saved = await this.vault.saveAuthSession(session);
+            if (
+              this._authOpEpoch !== opEpoch ||
+              this._isAuthOpStale(opEpoch, { wasVaultUnlocked }) ||
+              saved?.stale
+            ) {
+              return { status: this.state.auth.status, cancelled: true };
+            }
+            persistedInVault = saved.persisted;
+          }
+          if (this._authOpEpoch !== opEpoch || this._isAuthOpStale(opEpoch, { wasVaultUnlocked })) {
+            return { status: this.state.auth.status, cancelled: true };
+          }
+          this._applyAuthorizedSession(session, false, {
+            persistedInVault,
+            passphraseProtected: persistedInVault,
+            stayOnCurrentStep: false,
+          });
+          await this.refreshVaultSummary();
+          return { status: 'authorized' };
+        }
+
+        if (res.status === 'expired' || res.status === 'error') {
+          this.state.auth.status = res.status;
+          this.state.auth.stateId = '';
+          this.state.auth.loginUrl = '';
+          this.state.auth.expiresAt = 0;
+          this.state.auth.error = res.error || '华为授权会话已超时，请重新点击登录。';
+          this._emit();
+        }
+        return res;
+      } finally {
+        if (this._inFlightAuthPolls.get(flightKey) === promise) {
+          this._inFlightAuthPolls.delete(flightKey);
+        }
+      }
+    })();
+
+    this._inFlightAuthPolls.set(flightKey, promise);
+    return promise;
   }
 
   async logout() {
+    const logoutEpoch = this._bumpAuthOpEpoch('logout');
     this._activeJwtToken = '';
     this._activeAccessToken = '';
     this._activeUserId = '';
-    const res = await this.vault.logoutClearTokens({
-      notifyBridge: this._sessionToken
-        ? () => this.transport.authLogout(this._sessionToken)
-        : null,
-    });
     this.state.auth = {
       status: 'idle',
       site: this.state.auth.site || 'cn',
       stateId: '',
       loginUrl: '',
       expiresAt: 0,
+      reauthStateId: '',
+      reauthLoginUrl: '',
+      reauthExpiresAt: 0,
       userIdMasked: '',
       siteId: '1',
       obtainedAt: 0,
+      realName: null,
+      nationalCode: null,
+      needsDeveloperVerification: false,
+      verificationReason: '',
+      enrollmentUrl: HUAWEI_VERIFIED_ENROLLMENT_URL,
+      sessionExpiry: null,
+      needsReauth: false,
       reusedSingleLogin: false,
       persistedInVault: false,
       passphraseProtected: false,
       error: '',
     };
+    this.state.quotaRecovery = null;
+    this._emit();
+    const res = await this.vault.logoutClearTokens({
+      notifyBridge: this._sessionToken
+        ? () => this.transport.authLogout(this._sessionToken)
+        : null,
+    });
+    if (this._authOpEpoch !== logoutEpoch) {
+      return res;
+    }
     await this.refreshVaultSummary();
+    if (this._authOpEpoch !== logoutEpoch) {
+      return res;
+    }
     this.setNotice('good', '已退出登录并清除内存与本机令牌（已封装的签名密钥与缓存 Profile 保留）。');
     return res;
   }
 
+  async wipeAllIdentity(opts = {}) {
+    return this.wipeIdentity(opts);
+  }
+
   async wipeIdentity({ deleteRemoteCert = false } = {}) {
+    this._bumpAuthOpEpoch('wipe');
+    const snapAccessToken = this._activeAccessToken;
+    const snapJwtToken = this._activeJwtToken;
+    const snapUserId = this._activeUserId;
+    const snapSiteId = this._activeSiteId;
+    this._activeJwtToken = '';
+    this._activeAccessToken = '';
+    this._activeUserId = '';
+
     const res = await this.vault.wipeAllIdentity({
       deleteRemoteCert,
       onRemoteCertDelete: async ({ certId, teamId, authSession }) => {
         if (!this._sessionToken) {
           throw new Error('当前未配对桥接服务，跳过远端证书删除');
         }
-        let accessToken = this._activeAccessToken || authSession?.accessToken || '';
-        let userId = this._activeUserId || authSession?.userId || '';
-        const siteId = this._activeSiteId || authSession?.siteId || '1';
-        const jwtToken = this._activeJwtToken || authSession?.jwtToken || '';
+        let accessToken = snapAccessToken || authSession?.accessToken || '';
+        let userId = snapUserId || authSession?.userId || '';
+        const siteId = snapSiteId || authSession?.siteId || '1';
+        const jwtToken = snapJwtToken || authSession?.jwtToken || '';
         if (!accessToken && jwtToken) {
           const refreshed = await this.transport.authRefresh(this._sessionToken, {
             jwtToken,
@@ -1261,6 +1903,7 @@ export class InstallerController {
       },
     });
 
+    this._bumpAuthOpEpoch('wipe');
     this._activeJwtToken = '';
     this._activeAccessToken = '';
     this._activeUserId = '';
@@ -1271,16 +1914,29 @@ export class InstallerController {
       stateId: '',
       loginUrl: '',
       expiresAt: 0,
+      reauthStateId: '',
+      reauthLoginUrl: '',
+      reauthExpiresAt: 0,
       userIdMasked: '',
       siteId: '1',
       obtainedAt: 0,
+      realName: null,
+      nationalCode: null,
+      needsDeveloperVerification: false,
+      verificationReason: '',
+      enrollmentUrl: HUAWEI_VERIFIED_ENROLLMENT_URL,
+      sessionExpiry: null,
+      needsReauth: false,
       reusedSingleLogin: false,
       persistedInVault: false,
       passphraseProtected: false,
       error: '',
     };
     this.state.install.signed = null;
+    this.state.install.profileExpiry = null;
     this.state.install.usedCachedProfile = false;
+    this.state.install.errorCode = '';
+    this.state.quotaRecovery = null;
     await this.refreshVaultSummary();
     const extra = res.remoteAttempted
       ? res.remoteDeleted
@@ -1296,21 +1952,49 @@ export class InstallerController {
 
   // ==================== Step 4: Pick, Sign & Install ANY HAP ====================
 
+  async refreshSelectedProfileExpiry() {
+    const hap = this.state.install.hap;
+    if (!hap) {
+      this.state.install.profileExpiry = null;
+      return null;
+    }
+    const pState = await this.vault.getPersistenceState();
+    if (pState === 'locked') {
+      this.state.install.profileExpiry = null;
+      return null;
+    }
+    const certRec = await this.vault.loadDeveloperCert().catch(() => null);
+    const udid = this.state.hdc.device?.udid || '';
+    const profileRec = udid
+      ? await this.vault.loadProfile(hap.bundleName, udid).catch(() => null)
+      : null;
+    const expiry = computeSigningExpiryStatus({
+      certRec,
+      profileRec,
+      nowMs: this._now(),
+    });
+    this.state.install.profileExpiry = expiry;
+    return expiry;
+  }
+
   async selectHap(file) {
     if (!file) throw new Error('请选择一个未签名的 .hap 文件');
     this._selectedFile = file;
     this._signedBlob = null;
+    this.state.quotaRecovery = null;
     this.state.install = {
       status: 'inspecting',
       hap: null,
       existingBundle: null,
       abiCheck: null,
+      profileExpiry: null,
       usedCachedProfile: false,
       signProgress: { percent: 0, phase: '正在解析 HAP 包信息与校验和…' },
       signed: null,
       receipt: null,
       launch: null,
       error: '',
+      errorCode: '',
     };
     this._emit();
 
@@ -1340,6 +2024,8 @@ export class InstallerController {
         }
       }
 
+      await this.refreshSelectedProfileExpiry();
+
       this.state.install.status = 'ready_to_sign';
       this.state.install.signProgress = { percent: 0, phase: '' };
       this._emit();
@@ -1347,7 +2033,9 @@ export class InstallerController {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.state.install.status = 'error';
+      this.state.install.signProgress = { percent: 0, phase: '' };
       this.state.install.error = msg;
+      this.state.install.errorCode = String(err?.code || err?.data?.code || '');
       this._emit();
       throw err;
     }
@@ -1369,10 +2057,19 @@ export class InstallerController {
         siteId: this._activeSiteId,
       };
     }
-    throw new Error('当前需要申请新的调试证书或 Profile，请先在第 3 步完成华为开发者一次登录。');
+    const err = new Error('当前需要申请新的调试证书或 Profile，请先在第 3 步完成华为开发者一次登录。');
+    if (restored.reason === 'expired') {
+      err.code = 'TOKEN_EXPIRED';
+      err.status = 401;
+    }
+    throw err;
   }
 
-  async prepareAndSignHap() {
+  async renewProfileAndSign() {
+    return this.prepareAndSignHap({ forceRefreshProfile: true });
+  }
+
+  async prepareAndSignHap({ forceRefreshProfile = false } = {}) {
     if (!this._selectedFile || !this.state.install.hap) {
       throw new Error('请先选择待签名的 .hap 文件');
     }
@@ -1388,28 +2085,65 @@ export class InstallerController {
       const msg = `架构不兼容：安装包仅支持 [${abiCheck.hapAbis.join(', ')}]，当前设备支持 [${abiCheck.deviceAbis.join(', ')}]。`;
       this.state.install.status = 'error';
       this.state.install.error = msg;
+      this.state.install.errorCode = 'ABI_MISMATCH';
       this._emit();
       throw new Error(msg);
     }
 
     this.state.install.status = 'provisioning';
     this.state.install.error = '';
+    this.state.install.errorCode = '';
     this.state.install.usedCachedProfile = false;
-    this.state.install.signProgress = { percent: 5, phase: '正在检查本地加密保险箱密钥与缓存 Profile…' };
+    this.state.quotaRecovery = null;
+    this.state.install.signProgress = {
+      percent: 5,
+      phase: forceRefreshProfile
+        ? '正在准备续签 Profile（保留原签名密钥与证书）…'
+        : '正在检查本地加密保险箱密钥与缓存 Profile…',
+    };
     this._emit();
 
+    let staleCertIdForCleanup = '';
     try {
+      let certRec = await this.vault.loadDeveloperCert();
+      let profileRec = await this.vault.loadProfile(hap.bundleName, device.udid);
+      const signingExpiry = computeSigningExpiryStatus({
+        certRec,
+        profileRec,
+        nowMs: this._now(),
+      });
+      const certStatus = certRec
+        ? computeExpiryStatus(certRec.notAfter, { nowMs: this._now() })
+        : null;
+      const certExpired = Boolean(certStatus?.hasExpiry && certStatus.isExpired);
+      const canReuseCert = signingExpiry
+        ? Boolean(signingExpiry.canReuseCert)
+        : Boolean(certRec?.certId) && !certExpired;
+
+      // Fail closed immediately whenever forceRefreshProfile is requested without a reusable local
+      // certificate (expired cert, missing cert/profile, or missing certId) before CSR / provision.
+      if (forceRefreshProfile && !canReuseCert) {
+        const nonReusableErr = new Error(
+          certExpired
+            ? '当前调试证书已过期，需重新签发新证书（后续更新同包名应用可能需要先卸载旧版）。请点击「重新签发证书并签名」。'
+            : '当前无可用原证书，无法保密钥续签；请重新签发新证书。'
+        );
+        nonReusableErr.status = 409;
+        nonReusableErr.code = 'CERT_NOT_REUSABLE';
+        throw nonReusableErr;
+      }
+
       const signingKeyRec = await this.vault.getOrCreateSigningKeyPair(() =>
         this.signer.generateSigningKeyPair()
       );
-      let certRec = await this.vault.loadDeveloperCert();
-      let profileRec = await this.vault.loadProfile(hap.bundleName, device.udid);
+
       let certChainPem = '';
       let profileP7bBytes = null;
       let usedCachedProfile = false;
 
       // 1. Validate cached cert + cached profile for 100% offline 0-API-call updates
-      if (certRec?.certChainPem && profileRec?.profileP7bBase64) {
+      //    (skipped when forceRefreshProfile === true or when local cert is expired)
+      if (!forceRefreshProfile && canReuseCert && certRec?.certChainPem && profileRec?.profileP7bBase64) {
         const certCheck = await this.signer.parseAndVerifyCertChain(certRec.certChainPem);
         const certFp =
           certCheck?.leafFingerprintSha256 ||
@@ -1421,6 +2155,7 @@ export class InstallerController {
           requiredAcls: hap.requiredAcls,
           certId: certRec.certId,
           certFingerprint: certFp,
+          nowMs: this._now(),
         });
         if (certCheck?.valid && cacheCheck.usable) {
           const candidateBytes = base64ToBytes(profileRec.profileP7bBase64);
@@ -1440,45 +2175,63 @@ export class InstallerController {
         }
       }
 
-      // 2. If cache miss/expired/missing-ACL, call POST /api/agc/provision with browser CSR PEM
+      // 2. If cache miss/expired/missing-ACL/forceRefreshProfile, call POST /api/agc/provision
+      //    Pass reuseCertId when canReuseCert is true; when forceRefreshProfile && canReuseCert,
+      //    enforce strict same-key renewal via requireReuseCert: true (never silent new-cert creation).
       if (!usedCachedProfile) {
+        const reuseCertId = canReuseCert ? certRec.certId : undefined;
+        const requireReuseCert = Boolean(forceRefreshProfile && canReuseCert);
+        staleCertIdForCleanup = reuseCertId || '';
+
         this.state.install.signProgress = {
           percent: 12,
-          phase: '本地缓存未命中，正在向华为 AGC 签发专用调试证书与 Profile…',
+          phase: requireReuseCert
+            ? '正在向华为 AGC 续签调试 Profile（严格复用原证书与密钥）…'
+            : certExpired
+              ? '原调试证书已过期，正在向华为 AGC 重新签发调试证书与 Profile…'
+              : '本地缓存未命中，正在向华为 AGC 签发专用调试证书与 Profile…',
         };
         this._emit();
 
         const authCtx = await this._ensureFreshAccessToken();
         const csrPem = await this.signer.buildCsrPem(signingKeyRec.keyPair, 'ShellBrokerDebugKey');
+        const buildProvisionPayload = (ctx) => ({
+          accessToken: ctx.accessToken,
+          userId: ctx.userId,
+          siteId: ctx.siteId,
+          csrPem,
+          udid: device.udid,
+          deviceName: device.model,
+          bundleName: hap.bundleName,
+          requiredAcls: hap.requiredAcls,
+          reuseCertId,
+          ...(requireReuseCert ? { requireReuseCert: true } : {}),
+        });
+
         let provisionRes;
         try {
-          provisionRes = await this.transport.agcProvision(this._sessionToken, {
-            accessToken: authCtx.accessToken,
-            userId: authCtx.userId,
-            siteId: authCtx.siteId,
-            csrPem,
-            udid: device.udid,
-            deviceName: device.model,
-            bundleName: hap.bundleName,
-            requiredAcls: hap.requiredAcls,
-            reuseCertId: certRec?.certId || undefined,
-          });
+          provisionRes = await this.transport.agcProvision(
+            this._sessionToken,
+            buildProvisionPayload(authCtx)
+          );
         } catch (err) {
           // Automatic silent refresh once if accessToken expired mid-session
-          if (err && err.status === 401) {
+          if (err && (err.status === 401 || err.code === 'TOKEN_EXPIRED')) {
             const refreshed = await this.restoreAuthFromVault({ silent: true });
-            if (!refreshed.restored) throw err;
-            provisionRes = await this.transport.agcProvision(this._sessionToken, {
-              accessToken: this._activeAccessToken,
-              userId: this._activeUserId,
-              siteId: this._activeSiteId,
-              csrPem,
-              udid: device.udid,
-              deviceName: device.model,
-              bundleName: hap.bundleName,
-              requiredAcls: hap.requiredAcls,
-              reuseCertId: certRec?.certId || undefined,
-            });
+            if (!refreshed.restored) {
+              const expiredErr = new Error('华为登录会话已过期，请点击「重新授权续约」后重试。');
+              expiredErr.status = 401;
+              expiredErr.code = 'TOKEN_EXPIRED';
+              throw expiredErr;
+            }
+            provisionRes = await this.transport.agcProvision(
+              this._sessionToken,
+              buildProvisionPayload({
+                accessToken: this._activeAccessToken,
+                userId: this._activeUserId,
+                siteId: this._activeSiteId,
+              })
+            );
           } else {
             throw err;
           }
@@ -1528,7 +2281,12 @@ export class InstallerController {
           notAfter: profVerify.notAfter,
           allowedAcls: profVerify.allowedAcls || hap.requiredAcls,
         });
+        this.state.auth.needsDeveloperVerification = false;
+        this.state.auth.verificationReason = '';
+        await this.refreshSelectedProfileExpiry();
         await this.refreshVaultSummary();
+      } else {
+        await this.refreshSelectedProfileExpiry();
       }
 
       // 3. Sign HAP natively in browser WebCrypto
@@ -1591,12 +2349,234 @@ export class InstallerController {
       this._emit();
       return this.state.install.signed;
     } catch (err) {
+      let msg = err instanceof Error ? err.message : String(err);
+      const errCode = String(err?.code || err?.data?.code || '');
+      const errDetails =
+        (err?.details && typeof err.details === 'object' ? err.details : null) ||
+        (err?.data?.details && typeof err.data.details === 'object' ? err.data.details : null);
+
+      if (
+        errCode === 'NO_DEVELOPER_TEAM' ||
+        errCode === 'NOT_HARMONY_USER' ||
+        errCode === 'REAL_NAME_REQUIRED'
+      ) {
+        this.state.auth.needsDeveloperVerification = true;
+        this.state.auth.verificationReason = errCode;
+        this.state.quotaRecovery = null;
+      } else if (errCode === 'CERT_NOT_REUSABLE') {
+        await this.vault.clearDeveloperCert().catch(() => {});
+        if (hap?.bundleName && device?.udid) {
+          const cachedProf = await this.vault.loadProfile(hap.bundleName, device.udid).catch(() => null);
+          if (cachedProf && (!staleCertIdForCleanup || !cachedProf.certId || cachedProf.certId === staleCertIdForCleanup)) {
+            await this.vault.deleteProfile(hap.bundleName, device.udid).catch(() => {});
+          }
+        }
+        await this.refreshSelectedProfileExpiry();
+        this.state.vaultSummary = await this.vault.getVaultSummary();
+        this.state.quotaRecovery = null;
+        if (!msg.includes('重新签发证书并签名') && !msg.includes('先卸载旧版')) {
+          msg = msg
+            ? `${msg}（已清理失效的本地证书缓存；请点击「重新签发证书并签名」签发新证书，后续更新同包名应用可能需要先卸载旧版。）`
+            : '原调试证书已失效或不存在，无法保留原密钥续签（已清理失效的本地证书缓存）；请点击「重新签发证书并签名」签发新证书（后续更新同包名应用可能需要先卸载旧版）。';
+        }
+      } else if (errCode === 'TOKEN_EXPIRED' || err?.status === 401) {
+        this._markAuthExpired(msg || '华为登录会话已过期，请重新授权续约。');
+        this.state.quotaRecovery = null;
+      } else if (errCode === 'CERT_QUOTA_EXCEEDED' || errCode === 'PROFILE_QUOTA_EXCEEDED') {
+        const teamId = String(errDetails?.teamId || '').trim();
+        const rawCandidates = Array.isArray(errDetails?.candidates) ? errDetails.candidates : [];
+
+        if (errCode === 'CERT_QUOTA_EXCEEDED') {
+          const candidates = rawCandidates
+            .filter((item) => item && typeof item === 'object')
+            .map((item) => ({
+              id: String(item.id || '').trim(),
+              certName: String(item.certName || '').trim(),
+            }))
+            .filter((item) => item.id && item.certName.startsWith('SBWeb_'));
+          this.state.quotaRecovery = {
+            kind: 'cert',
+            teamId,
+            candidates,
+            deletingId: '',
+            forceRefreshProfile: Boolean(forceRefreshProfile),
+          };
+        } else {
+          const allocatedCertId = String(errDetails?.certId || '').trim();
+          const allocatedCertPem = String(errDetails?.certChainPem || '').trim();
+          if (allocatedCertId && allocatedCertPem) {
+            try {
+              const certVerify = await this.signer.parseAndVerifyCertChain(allocatedCertPem);
+              if (certVerify?.valid) {
+                const certFp =
+                  certVerify.leafFingerprintSha256 || certVerify.fingerprintSha256 || '';
+                await this.vault.saveDeveloperCert({
+                  certId: allocatedCertId,
+                  teamId,
+                  certChainPem: allocatedCertPem,
+                  fingerprintSha256: certFp,
+                  notBefore: certVerify.notBefore,
+                  notAfter: certVerify.notAfter,
+                  site: this._activeSite,
+                });
+                await this.refreshSelectedProfileExpiry();
+                this.state.vaultSummary = await this.vault.getVaultSummary();
+              }
+            } catch {
+              // Keep quota recovery flow active even if optional cert metadata parsing throws
+            }
+          }
+
+          const candidates = rawCandidates
+            .filter((item) => item && typeof item === 'object')
+            .map((item) => ({
+              id: String(item.id || '').trim(),
+              provisionName: String(item.provisionName || '').trim(),
+              packageName: String(item.packageName || '').trim(),
+            }))
+            .filter((item) => item.id);
+          this.state.quotaRecovery = {
+            kind: 'profile',
+            teamId,
+            candidates,
+            deletingId: '',
+            forceRefreshProfile: Boolean(forceRefreshProfile),
+          };
+        }
+      } else {
+        this.state.quotaRecovery = null;
+      }
+
+      this.state.install.status = 'error';
+      this.state.install.signProgress = { percent: 0, phase: '' };
+      this.state.install.error = msg;
+      this.state.install.errorCode = errCode || (err?.status === 401 ? 'TOKEN_EXPIRED' : '');
+      this._emit();
+      throw err;
+    }
+  }
+
+  async deleteQuotaCandidateAndRetry(candidateId) {
+    const recovery = this.state.quotaRecovery;
+    if (!recovery) {
+      throw new Error('当前没有待处理的配额恢复项');
+    }
+    if (!this._sessionToken) {
+      throw new Error('尚未完成配对');
+    }
+    const cleanId = String(candidateId || '').trim();
+    const matched = recovery.candidates.find((item) => item.id === cleanId);
+    if (!cleanId || !matched) {
+      throw new Error('所选待删除记录不在当前安全候选列表中');
+    }
+    if (recovery.kind === 'cert' && !String(matched.certName || '').startsWith('SBWeb_')) {
+      throw new Error('安全策略仅允许删除 SBWeb_ 调试证书');
+    }
+    if (!recovery.teamId) {
+      throw new Error('缺少开发者团队 ID（teamId），请重新尝试签名');
+    }
+    if (recovery.deletingId) {
+      return null;
+    }
+
+    const { kind, teamId } = recovery;
+    const preserveForceRefresh = Boolean(recovery.forceRefreshProfile);
+    this.state.quotaRecovery = {
+      ...recovery,
+      deletingId: cleanId,
+    };
+    this.state.install.error = '';
+    this._emit();
+
+    const invokeDelete = async (authCtx) => {
+      if (kind === 'cert') {
+        await this.transport.agcCertDelete(this._sessionToken, {
+          accessToken: authCtx.accessToken,
+          userId: authCtx.userId,
+          siteId: authCtx.siteId,
+          teamId,
+          certId: cleanId,
+        });
+      } else if (kind === 'profile') {
+        await this.transport.agcProfileDelete(this._sessionToken, {
+          accessToken: authCtx.accessToken,
+          userId: authCtx.userId,
+          siteId: authCtx.siteId,
+          teamId,
+          profileId: cleanId,
+        });
+      } else {
+        throw new Error(`未知配额恢复类型：${kind}`);
+      }
+    };
+
+    try {
+      const authCtx = await this._ensureFreshAccessToken();
+      try {
+        await invokeDelete(authCtx);
+      } catch (err) {
+        if (err && err.status === 401) {
+          const refreshed = await this.restoreAuthFromVault({ silent: true });
+          if (!refreshed.restored) throw err;
+          await invokeDelete({
+            accessToken: this._activeAccessToken,
+            userId: this._activeUserId,
+            siteId: this._activeSiteId,
+          });
+        } else {
+          throw err;
+        }
+      }
+    } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (this.state.quotaRecovery) {
+        this.state.quotaRecovery = {
+          ...this.state.quotaRecovery,
+          deletingId: '',
+        };
+      }
       this.state.install.status = 'error';
       this.state.install.error = msg;
       this._emit();
       throw err;
     }
+
+    // Invalidate deleted remote artifact in local vault BEFORE retrying
+    if (kind === 'profile') {
+      const udid = this.state.hdc.device?.udid || '';
+      const targetBundles = new Set();
+      if (matched.packageName) {
+        targetBundles.add(matched.packageName);
+      }
+      const activeBundle = this.state.install.hap?.bundleName || '';
+      if (activeBundle) {
+        const cachedActive = udid
+          ? await this.vault.loadProfile(activeBundle, udid).catch(() => null)
+          : null;
+        if (!matched.packageName || cachedActive?.profileId === cleanId) {
+          targetBundles.add(activeBundle);
+        }
+      }
+      if (udid) {
+        for (const bundle of targetBundles) {
+          await this.vault.deleteProfile(bundle, udid).catch(() => {});
+        }
+      }
+      await this.vault.deleteProfilesByProfileId(cleanId).catch(() => {});
+      await this.refreshSelectedProfileExpiry();
+      await this.refreshVaultSummary();
+    } else if (kind === 'cert') {
+      const cachedCert = await this.vault.loadDeveloperCert().catch(() => null);
+      if (cachedCert && cachedCert.certId === cleanId) {
+        await this.vault.clearDeveloperCert().catch(() => {});
+        await this.refreshSelectedProfileExpiry();
+        await this.refreshVaultSummary();
+      }
+    }
+
+    this.state.quotaRecovery = null;
+    this._emit();
+    return await this.prepareAndSignHap({ forceRefreshProfile: preserveForceRefresh });
   }
 
   async installSignedHap() {
@@ -1665,17 +2645,20 @@ export class InstallerController {
   resetForNextPackage() {
     this._selectedFile = null;
     this._signedBlob = null;
+    this.state.quotaRecovery = null;
     this.state.install = {
       status: 'idle',
       hap: null,
       existingBundle: null,
       abiCheck: null,
+      profileExpiry: null,
       usedCachedProfile: false,
       signProgress: { percent: 0, phase: '' },
       signed: null,
       receipt: null,
       launch: null,
       error: '',
+      errorCode: '',
     };
     this._emit();
   }
