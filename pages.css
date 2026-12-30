@@ -220,6 +220,107 @@ code {
   gap: 10px;
 }
 
+.docs-env-banner {
+  padding: 10px 14px;
+  border-radius: var(--rosepine-radius-control);
+  background: color-mix(in srgb, var(--rosepine-accent-soft) 72%, var(--rosepine-surface));
+  border: 1px solid color-mix(in srgb, var(--rosepine-accent) 36%, var(--rosepine-border));
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--rosepine-text);
+}
+
+.hero-diagram {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-overlay);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-field);
+}
+
+.flow-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.svg-card {
+  fill: var(--rosepine-surface);
+  stroke: var(--rosepine-border);
+  stroke-width: 1.5;
+}
+
+.svg-card-accent {
+  stroke: var(--rosepine-accent);
+}
+
+.svg-badge {
+  fill: var(--rosepine-overlay);
+  stroke: var(--rosepine-border);
+  stroke-width: 1.25;
+}
+
+.svg-badge-accent {
+  fill: var(--rosepine-accent);
+  stroke: none;
+}
+
+.svg-badge-num {
+  fill: var(--rosepine-accent);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--rosepine-font-sans);
+}
+
+.svg-badge-num-accent {
+  fill: var(--rosepine-on-accent);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--rosepine-font-sans);
+}
+
+.svg-title {
+  fill: var(--rosepine-text);
+  font-size: 14px;
+  font-weight: 700;
+  font-family: var(--rosepine-font-sans);
+}
+
+.svg-sub {
+  fill: var(--rosepine-muted);
+  font-size: 12px;
+  font-family: var(--rosepine-font-sans);
+}
+
+.svg-mono {
+  fill: var(--rosepine-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: var(--rosepine-font-mono);
+}
+
+.svg-arrow {
+  fill: none;
+  stroke: var(--rosepine-accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.svg-pill {
+  fill: var(--rosepine-surface);
+  stroke: var(--rosepine-border);
+  stroke-width: 1.2;
+}
+
+.svg-pill-text {
+  fill: var(--rosepine-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--rosepine-font-sans);
+}
+
 /* Tactile Controls */
 .btn {
   display: inline-flex;
@@ -444,12 +545,73 @@ code {
   color: var(--rosepine-muted);
 }
 
+.flow-step-card {
+  padding: 16px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-overlay);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-control);
+}
+
+.flow-step-card.is-primary-step {
+  background: color-mix(in srgb, var(--rosepine-accent-soft) 55%, var(--rosepine-surface));
+  border-color: color-mix(in srgb, var(--rosepine-accent) 42%, var(--rosepine-border));
+}
+
+.flow-num.is-accent {
+  background: var(--rosepine-accent);
+  border-color: transparent;
+  color: var(--rosepine-on-accent);
+}
+
+.manual-entry-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-surface);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-control);
+}
+
+.manual-entry-copy {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.manual-entry-copy strong {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--rosepine-text);
+}
+
+.manual-entry-copy p {
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  color: var(--rosepine-muted);
+}
+
+.manual-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fallback-cols {
+  display: grid;
+  gap: 20px;
+}
+
 .fallback-body {
   margin-top: 18px;
   padding-top: 18px;
   border-top: 1px solid var(--rosepine-border);
   display: grid;
-  gap: 20px;
+  gap: 18px;
 }
 
 .fallback-col {
@@ -697,11 +859,11 @@ code {
   }
 
   .flow-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
   }
 
-  .fallback-body {
+  .fallback-cols {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
     gap: 24px;
     align-items: start;

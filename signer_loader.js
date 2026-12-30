@@ -221,9 +221,13 @@ export function createDemoSigner(cryptoObj = globalThis.crypto) {
       if (missingAcls.length > 0) {
         return { valid: false, reason: 'missing_acls', missingAcls, errors: ['Missing required ACL'] };
       }
+      const appIdentifier = String(
+        parsed.appIdentifier || parsed['bundle-info']?.['app-identifier'] || ''
+      ).trim();
       return {
         valid: true,
         bundleName: parsed.bundleName,
+        appIdentifier,
         deviceIds,
         allowedAcls,
         notBefore,

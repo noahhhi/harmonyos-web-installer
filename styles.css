@@ -152,6 +152,241 @@ code {
   white-space: nowrap;
 }
 
+.topbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rescue-trigger-btn {
+  border-color: color-mix(in srgb, var(--rosepine-warn) 42%, var(--rosepine-border));
+  color: var(--rosepine-warn);
+}
+
+/* ShellBroker Rescue Card & Adaptive Prep Cards + Lightweight Rosé Pine SVGs */
+.rescue-wrap {
+  padding-top: 12px;
+}
+
+.rescue-card {
+  border-color: color-mix(in srgb, var(--rosepine-warn) 48%, var(--rosepine-border));
+  background: color-mix(in srgb, var(--rosepine-warn-soft) 36%, var(--rosepine-surface));
+}
+
+.rescue-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.rescue-banner-strong {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-surface);
+  border: 1px solid color-mix(in srgb, var(--rosepine-warn) 44%, var(--rosepine-border));
+  color: var(--rosepine-text);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.rescue-progress {
+  margin: 10px 0 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--rosepine-accent);
+}
+
+.prep-done-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--rosepine-radius-control);
+  background: color-mix(in srgb, var(--rosepine-good-soft) 78%, var(--rosepine-surface));
+  border: 1px solid color-mix(in srgb, var(--rosepine-good) 36%, var(--rosepine-border));
+}
+
+.prep-done-text {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--rosepine-good);
+}
+
+.btn-link-compact {
+  min-height: 34px;
+  padding: 0 8px;
+  font-size: 0.8rem;
+}
+
+.prep-card {
+  margin-bottom: 14px;
+  padding: 16px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-overlay);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-control);
+}
+
+.prep-card.is-highlighted {
+  background: color-mix(in srgb, var(--rosepine-accent-soft) 45%, var(--rosepine-surface));
+  border-color: color-mix(in srgb, var(--rosepine-accent) 46%, var(--rosepine-border));
+}
+
+.prep-hint {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
+.hdc-connect-form {
+  margin-top: 6px;
+}
+
+.svg-diagram-box {
+  margin: 0 0 12px;
+  padding: 8px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-surface);
+  border: 1px solid var(--rosepine-border);
+  box-shadow: var(--rosepine-shadow-field);
+}
+
+.guide-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.svg-node {
+  fill: var(--rosepine-overlay);
+  stroke: var(--rosepine-border);
+  stroke-width: 1.4;
+}
+
+.svg-node-accent {
+  stroke: var(--rosepine-accent);
+  fill: color-mix(in srgb, var(--rosepine-accent-soft) 72%, var(--rosepine-surface));
+}
+
+.svg-node-good {
+  stroke: var(--rosepine-good);
+  fill: color-mix(in srgb, var(--rosepine-good-soft) 72%, var(--rosepine-surface));
+}
+
+.svg-node-warn {
+  stroke: var(--rosepine-warn);
+  fill: color-mix(in srgb, var(--rosepine-warn-soft) 72%, var(--rosepine-surface));
+}
+
+.svg-node-title {
+  fill: var(--rosepine-text);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--rosepine-font-sans);
+}
+
+.svg-node-sub {
+  fill: var(--rosepine-muted);
+  font-size: 11px;
+  font-family: var(--rosepine-font-sans);
+}
+
+.svg-node-mono {
+  fill: var(--rosepine-accent);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--rosepine-font-mono);
+}
+
+.svg-connector {
+  fill: none;
+  stroke: var(--rosepine-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.svg-toggle-track {
+  fill: var(--rosepine-good);
+}
+
+.svg-toggle-knob {
+  fill: var(--rosepine-on-accent);
+}
+
+.consent-row {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-surface);
+  border: 1px solid var(--rosepine-border);
+}
+
+.inline-callout.is-good {
+  background: color-mix(in srgb, var(--rosepine-good-soft) 72%, var(--rosepine-surface));
+  border-color: color-mix(in srgb, var(--rosepine-good) 40%, var(--rosepine-border));
+}
+
+/* Collapsed Advanced Opt-In Drawer (Default OFF) */
+.advanced-drawer {
+  padding: 16px 20px;
+}
+
+.advanced-drawer-summary {
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--rosepine-text);
+  list-style-position: inside;
+  padding-block: 2px;
+}
+
+.advanced-drawer-summary:focus-visible {
+  outline: 2px solid var(--rosepine-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.advanced-drawer-body {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rosepine-border);
+  display: grid;
+  gap: 14px;
+}
+
+.toggle-item {
+  display: grid;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: var(--rosepine-radius-control);
+  background: var(--rosepine-overlay);
+  border: 1px solid var(--rosepine-border);
+}
+
+.toggle-label {
+  color: var(--rosepine-text);
+}
+
+.toggle-desc {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.48;
+  color: var(--rosepine-muted);
+}
+
+.toggle-status {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--rosepine-muted);
+}
+
 /* Subtle Anti-Phishing Origin Guard */
 .origin-guard-wrap {
   padding-top: 10px;

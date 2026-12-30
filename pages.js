@@ -3,9 +3,54 @@
  * NEVER fetches http://127.0.0.1:41761 in the background (avoids Chrome 144 LNA prompt).
  */
 
-import { initInfoPopovers, initOriginGuard, initThemeSelector } from './info_popover.js';
+import { applyThemeMode, initInfoPopovers, initOriginGuard, initThemeSelector } from './info_popover.js';
 
 const SHA256_RE = /^[a-f0-9]{64}$/i;
+
+/**
+ * Safely parses optional read-only docs hints from URL hash (#edition=store&theme=dark or JSON).
+ * Zero network calls, zero localStorage, zero untrusted HTML injection.
+ */
+export function parseDocsHashHints(rawHash = '') {
+  const trimmed = String(rawHash || '').replace(/^#/, '').trim();
+  if (!trimmed) return null;
+  let obj = null;
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    decoded = trimmed;
+  }
+  if (decoded.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(decoded);
+      if (parsed && typeof parsed === 'object') obj = parsed;
+    } catch {
+      obj = null;
+    }
+  } else if (trimmed.includes('=')) {
+    try {
+      const sp = new URLSearchParams(trimmed);
+      const map = {};
+      for (const [k, v] of sp.entries()) map[k] = v;
+      if (Object.keys(map).length > 0) obj = map;
+    } catch {
+      obj = null;
+    }
+  }
+  if (!obj) return null;
+  const rawTheme = String(obj.theme || '').trim().toLowerCase();
+  const theme =
+    rawTheme === 'dark' || rawTheme === 'rose-pine-moon' || rawTheme === 'rosepine'
+      ? 'dark'
+      : rawTheme === 'light' || rawTheme === 'dawn' || rawTheme === 'rose-pine-dawn'
+        ? 'light'
+        : 'auto';
+  const rawEdition = String(obj.edition || '').trim().toLowerCase();
+  const edition = rawEdition === 'store' || rawEdition === 'default' ? rawEdition : '';
+  const osVer = typeof obj.osVer === 'string' ? obj.osVer.trim().slice(0, 32) : '';
+  return { edition, theme, osVer };
+}
 
 export function isValidHttpsReleaseUrl(rawUrl) {
   const clean = String(rawUrl || '').trim();
@@ -62,10 +107,25 @@ function initPages() {
   initInfoPopovers(document);
   initOriginGuard(document);
 
+  // Apply optional read-only URL hash hints (e.g., when opened from PineTerm Store docs viewer)
+  const hashHints = parseDocsHashHints(typeof location === 'object' ? location.hash : '');
+  if (hashHints) {
+    if (hashHints.theme === 'light' || hashHints.theme === 'dark') {
+      applyThemeMode(hashHints.theme, document);
+    }
+    const docsBanner = document.getElementById('docs-env-banner');
+    const docsText = document.getElementById('docs-env-text');
+    if (docsBanner && docsText && hashHints.edition === 'store') {
+      const osSuffix = hashHints.osVer ? `（HarmonyOS ${hashHints.osVer}）` : '';
+      docsText.textContent = `当前在松端商店纯净版文档模式浏览${osSuffix}：仅提供终端与文档指引，完整单机签装需配合本地桥接或全功能终端。`;
+      docsBanner.hidden = false;
+    }
+  }
+
   const root = document.getElementById('pages-root');
   if (!root) return;
 
-  // Collapsible HiSH fallback section (collapsed by default)
+  // Collapsible manual/HiSH fallback section (collapsed by default)
   const toggleHishBtn = document.getElementById('btn-toggle-hish');
   const hishBody = document.getElementById('hish-fallback-body');
   if (toggleHishBtn && hishBody) {
@@ -73,7 +133,7 @@ function initPages() {
       const willOpen = hishBody.hidden;
       hishBody.hidden = !willOpen;
       toggleHishBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-      toggleHishBtn.textContent = willOpen ? '收起步骤' : '展开步骤';
+      toggleHishBtn.textContent = willOpen ? '收起备用入口' : '展开备用入口';
     });
   }
 

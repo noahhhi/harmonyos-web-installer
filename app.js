@@ -5,15 +5,17 @@
 
 import { createVault } from './vault.js';
 import { loadSigner } from './signer_loader.js';
-import { initInfoPopovers, initOriginGuard, initThemeSelector } from './info_popover.js';
+import { applyThemeMode, initInfoPopovers, initOriginGuard, initThemeSelector } from './info_popover.js';
 import {
   HUAWEI_VERIFIED_ENROLLMENT_URL,
   InstallerController,
   createDemoHapFile,
   createDemoTransport,
+  createHostBridgeAdapter,
   createLiveTransport,
   isValidHuaweiEnrollmentUrl,
   isValidHuaweiLoginUrl,
+  parseHostEnvSnapshot,
 } from './state_machine.js';
 
 const AUTH_CHANNEL_NAME = 'sb-installer-auth-v1';
@@ -74,7 +76,13 @@ export function renderQuotaRecovery(elements, quotaRecovery, { doc = globalThis.
   const isCert = quotaRecovery.kind === 'cert';
   const rawCandidates = Array.isArray(quotaRecovery.candidates) ? quotaRecovery.candidates : [];
   const candidates = isCert
-    ? rawCandidates.filter((c) => c && c.id && String(c.certName || '').startsWith('SBWeb_'))
+    ? rawCandidates.filter(
+        (c) =>
+          c &&
+          c.id &&
+          c.verifiedOwnedExpired !== false &&
+          (c.verifiedOwnedExpired === true || String(c.certName || '').startsWith('SBWeb_'))
+      )
     : rawCandidates.filter((c) => c && c.id);
   const deletingId = String(quotaRecovery.deletingId || '');
 
@@ -108,7 +116,7 @@ export function renderQuotaRecovery(elements, quotaRecovery, { doc = globalThis.
     if (empty) {
       empty.hidden = false;
       empty.textContent = isCert
-        ? '未发现可清理的 SBWeb 证书，请前往华为 AGC 开发者后台手动删除闲置调试证书后重试。'
+        ? '未发现可安全清理的本机已过期证书，请前往华为 AGC 开发者后台手动删除闲置调试证书后重试。'
         : '未获取到可清理的 Profile，请前往华为 AGC 开发者后台手动删除闲置 Profile 后重试。';
     }
     return nextKey;
@@ -178,15 +186,14 @@ export function renderQuotaRecovery(elements, quotaRecovery, { doc = globalThis.
 }
 
 /**
- * Renders the crisp Rosé Pine ordinary-account verification guidance callout (Step 3 / Step 4).
- * Uses strictly allowlisted verified/enrollment HTTPS URL and zero innerHTML.
+ * Renders the Rosé Pine verification guidance callout (Step 3 / Step 4).
+ * Unverified 14-day accounts (realName === false) are NOT blocked here — this callout
+ * only surfaces when backend explicitly requires real-name enrollment (`needsDeveloperVerification`).
  */
 export function renderDeveloperVerifyCallout(elements, authState) {
   const { box, enrollLink, refreshBtn } = elements || {};
   if (!box) return false;
-  const shouldShow = Boolean(
-    authState && (authState.realName === false || authState.needsDeveloperVerification)
-  );
+  const shouldShow = Boolean(authState && authState.needsDeveloperVerification);
   box.hidden = !shouldShow;
   if (!shouldShow) return false;
 
@@ -203,13 +210,77 @@ export function renderDeveloperVerifyCallout(elements, authState) {
 }
 
 /**
- * Renders cached .cer / .p7b Profile expiry badge & <14d renewal / expired-cert reissue prompt in Step 4.
- * When signingExpiry.canReuseCert === false (or certNotReusable === true), NEVER displays same-key renewal copy.
+ * Renders the Account Tier Badge (`未实名账号 · 14 天调试签名` vs `个人开发者 · 180 天调试签名`).
+ */
+export function renderAccountTierBadge(el, authState) {
+  if (!el) return '';
+  if (!authState || authState.status !== 'authorized') {
+    el.hidden = true;
+    el.textContent = '';
+    return '';
+  }
+  if (authState.realName === false) {
+    el.hidden = false;
+    setStatus(el, '未实名账号 · 14 天调试签名', 'accent');
+    return 'unverified-14d';
+  }
+  if (authState.realName === true) {
+    el.hidden = false;
+    setStatus(el, '个人开发者 · 180 天调试签名', 'good');
+    return 'verified-180d';
+  }
+  el.hidden = true;
+  el.textContent = '';
+  return 'unknown';
+}
+
+/**
+ * Renders Adaptive Prep Card state in Step 2 (Developer Mode 7-tap vs Wireless Debugging).
+ */
+export function renderAdaptivePrepUi(elements, { env, devModeConfirmed } = {}) {
+  const {
+    devModeCard,
+    devModeDoneBar,
+    wirelessCard,
+    wirelessBadge,
+  } = elements || {};
+  const isDevReady = Boolean(
+    devModeConfirmed || env?.devMode === 'on' || env?.devMode === 'likely_on'
+  );
+  if (devModeCard) {
+    devModeCard.hidden = isDevReady;
+  }
+  if (devModeDoneBar) {
+    devModeDoneBar.hidden = !isDevReady;
+  }
+  if (wirelessCard) {
+    if (typeof wirelessCard.classList?.toggle === 'function') {
+      wirelessCard.classList.toggle('is-highlighted', isDevReady);
+    } else {
+      wirelessCard.className = isDevReady ? 'prep-card is-highlighted' : 'prep-card';
+    }
+  }
+  if (wirelessBadge) {
+    setStatus(wirelessBadge, isDevReady ? '当前步骤' : '下一步', isDevReady ? 'accent' : '');
+  }
+  return { isDevReady };
+}
+
+/**
+ * Renders cached .cer / .p7b Profile expiry badge & dynamic renewal prompt in Step 4.
+ * Clarifies that as long as the vaulted P-256 keypair is intact and bundle-info.appId matches,
+ * re-issuing a new 14-day .cer + .p7b with the same keypair preserves appId so `bm install -r`
+ * keeps all app data; warns about uninstall ONLY if the signing keypair was lost or appId mismatches.
  */
 export function renderProfileExpiryUi(
   elements,
   profileExpiry,
-  { busy = false, certNotReusable = false } = {}
+  {
+    busy = false,
+    certNotReusable = false,
+    hasSigningKey = true,
+    signatureMismatch = false,
+  } = {}
 ) {
   const { badge, signedBadge, renewalBox, renewalText, renewBtn } = elements || {};
   const hasBadge = Boolean(profileExpiry && profileExpiry.badgeText);
@@ -241,23 +312,28 @@ export function renderProfileExpiryUi(
   }
 
   const canReuseCert = !showCertNotReusable && Boolean(profileExpiry && profileExpiry.canReuseCert);
+  const canSameKeyReissue = !canReuseCert && Boolean(hasSigningKey) && !signatureMismatch;
+
   if (renewalBox) {
     renewalBox.hidden = false;
     renewalBox.className =
-      !canReuseCert || profileExpiry?.isExpired
+      signatureMismatch || (!canReuseCert && !hasSigningKey) || profileExpiry?.isExpired
         ? 'inline-callout is-danger'
         : 'inline-callout is-warn';
   }
   if (renewalText) {
-    if (showCertNotReusable) {
+    if (signatureMismatch) {
       renewalText.textContent =
-        '原调试证书已失效或不存在，无法保留原密钥续签；需重新签发新证书（后续更新同包名应用可能需要先卸载旧版）。';
-    } else if (!canReuseCert) {
+        '检测到已装应用的签名密钥（appId）与本机密钥不匹配（9568332），需先手动备份并卸载旧版后重新安装。';
+    } else if (!canReuseCert && !hasSigningKey) {
       renewalText.textContent =
-        '当前调试证书已过期，需重新签发新证书（后续更新同包名应用可能需要先卸载旧版）。';
+        '本机未找到原 P-256 签名私钥，无法同源续签；若重新生成密钥并签发新证书，更新同包名应用需先手动卸载旧版。';
+    } else if (showCertNotReusable || !canReuseCert) {
+      renewalText.textContent =
+        '当前调试证书已过期或不可直接复用，但本机同源 P-256 签名私钥完好：用同一私钥重新签发新证书与 Profile 并原位覆盖安装（bm install -r），可保留应用全部数据与授权，无需卸载。';
     } else if (profileExpiry.isExpired) {
       renewalText.textContent =
-        '当前调试 Profile 已过期，点击下方续签将保留原密钥与证书，已装应用数据不丢失。';
+        '当前调试 Profile 已过期，点击下方续签将保留原密钥与证书，原位覆盖安装不丢应用数据。';
     } else if (profileExpiry.remainingDays < 1) {
       renewalText.textContent =
         '当前调试 Profile 有效期不足 1 天，建议立即续签（保留原密钥与证书）。';
@@ -267,12 +343,87 @@ export function renderProfileExpiryUi(
   }
   if (renewBtn) {
     renewBtn.disabled = Boolean(busy);
-    renewBtn.textContent = canReuseCert
-      ? '续签 Profile（保留原密钥，应用数据不丢失）'
-      : '重新签发证书并签名';
-    renewBtn.setAttribute?.('data-renew-action', canReuseCert ? 'renew-profile' : 'reissue-cert');
+    if (canReuseCert) {
+      renewBtn.textContent = '续签 Profile（保留原密钥，应用数据不丢失）';
+      renewBtn.setAttribute?.('data-renew-action', 'renew-profile');
+    } else if (canSameKeyReissue) {
+      renewBtn.textContent = '用同源密钥重签证书并续期（保留数据）';
+      renewBtn.setAttribute?.('data-renew-action', 'reissue-same-key');
+    } else {
+      renewBtn.textContent = '重新签发证书并签名';
+      renewBtn.setAttribute?.('data-renew-action', 'reissue-cert');
+    }
   }
   return true;
+}
+
+/**
+ * Formats and renders the Expiry Reminder toggle UI.
+ * ONLY marks the toggle ON when enabled === true; otherwise keeps checkbox OFF and
+ * displays the exact failure reason returned by `window.__pinetermHost.scheduleExpiryReminder`.
+ */
+export function renderExpiryReminderUi(
+  elements,
+  { enabled = false, error = '', hostSupported = false } = {}
+) {
+  const { checkbox, statusEl, errorEl } = elements || {};
+  const isOn = Boolean(enabled);
+  const errMsg = String(error || '').trim();
+  if (checkbox) {
+    checkbox.checked = isOn;
+  }
+  if (statusEl) {
+    if (isOn) {
+      statusEl.textContent = '已开启 · 到期前 3 天触发本地系统通知';
+    } else if (errMsg) {
+      statusEl.textContent = '未开启（调度失败，已自动回退关闭）';
+    } else {
+      statusEl.textContent = hostSupported ? '默认关闭' : '默认关闭（需在松端内调度系统通知）';
+    }
+  }
+  if (errorEl) {
+    errorEl.hidden = !errMsg;
+    errorEl.textContent = errMsg ? `开启到期提醒失败：${errMsg}` : '';
+  }
+  return { enabled: isOn, error: errMsg };
+}
+
+/**
+ * Handles Expiry Reminder checkbox toggle changes with strict `{ ok: true, scheduled: true }` check.
+ * Reverts checkbox to OFF and displays exact failure reason on any error or unconfirmed schedule.
+ */
+export async function applyExpiryReminderToggle({
+  wantOn,
+  controller,
+  elements,
+  hostSupported = false,
+} = {}) {
+  const { checkbox } = elements || {};
+  if (!controller) return { enabled: false, ok: false, scheduled: false, error: 'NO_CONTROLLER' };
+  const target = Boolean(wantOn);
+  try {
+    const res = await controller.setExpiryReminderEnabled(target);
+    if (target) {
+      const confirmed = Boolean(res?.ok === true && res?.scheduled === true);
+      if (!confirmed) {
+        const reason = String(
+          res?.error || res?.hostResult?.error || res?.reason || 'SCHEDULE_FAILED'
+        );
+        if (checkbox) checkbox.checked = false;
+        renderExpiryReminderUi(elements, { enabled: false, error: reason, hostSupported });
+        return { enabled: false, ok: false, scheduled: false, error: reason, result: res };
+      }
+      renderExpiryReminderUi(elements, { enabled: true, error: '', hostSupported });
+      return { enabled: true, ok: true, scheduled: true, error: '', result: res };
+    }
+    renderExpiryReminderUi(elements, { enabled: false, error: '', hostSupported });
+    return { enabled: false, ok: true, scheduled: false, error: '', result: res };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    if (checkbox) checkbox.checked = false;
+    renderExpiryReminderUi(elements, { enabled: false, error: reason, hostSupported });
+    return { enabled: false, ok: false, scheduled: false, error: reason };
+  }
 }
 
 /**
@@ -501,16 +652,50 @@ async function bootstrapApp() {
   const params = new URLSearchParams(location.search);
   const isDemo = params.get('demo') === '1' || location.protocol === 'file:';
 
+  const hostBridge = createHostBridgeAdapter(
+    typeof window !== 'undefined' ? window.__pinetermHost : null
+  );
+  const initialEnv = parseHostEnvSnapshot({
+    host: typeof window !== 'undefined' ? window.__pinetermHost : null,
+    hash: typeof location !== 'undefined' ? location.hash : '',
+  });
+  if (initialEnv.theme === 'light' || initialEnv.theme === 'dark') {
+    applyThemeMode(initialEnv.theme, document);
+  }
+
   const dom = {
     demoBanner: byId('demo-banner'),
     btnDemoReset: byId('btn-demo-reset'),
     btnDemoReloadVault: byId('btn-demo-reload-vault'),
     bridgeStatusText: byId('bridge-status-text'),
+    btnOpenRescue: byId('btn-open-rescue'),
     noticeBanner: byId('notice-banner'),
     noticeBox: byId('notice-box'),
     noticeText: byId('notice-text'),
     btnNoticeClose: byId('btn-notice-close'),
     overallStageChip: byId('overall-stage-chip'),
+
+    // ShellBroker Rescue Card
+    rescueCard: byId('shellbroker-rescue-card'),
+    rescueStatusBadge: byId('rescue-status-badge'),
+    rescueStatusDesc: byId('rescue-status-desc'),
+    rescueExpiredCertWrap: byId('rescue-expired-cert-wrap'),
+    chkRescueDeleteExpiredCert: byId('chk-rescue-delete-expired-cert'),
+    rescueProgressText: byId('rescue-progress-text'),
+    rescueError: byId('rescue-error'),
+    btnRescueRun: byId('btn-rescue-run'),
+    btnRescuePickHap: byId('btn-rescue-pick-hap'),
+    btnRescueRecheck: byId('btn-rescue-recheck'),
+    btnRescueClose: byId('btn-rescue-close'),
+
+    // Advanced Opt-In Toggles (Default OFF)
+    chkExpiryReminder: byId('chk-expiry-reminder'),
+    expiryReminderStatus: byId('expiry-reminder-status'),
+    expiryReminderError: byId('expiry-reminder-error'),
+    chkForegroundAutoRenew: byId('chk-foreground-autorenew'),
+    autoRenewJwtStatus: byId('autorenew-jwt-status'),
+    autoRenewStatusText: byId('autorenew-status-text'),
+    autoRenewError: byId('autorenew-error'),
 
     navBtns: {
       pair: byId('nav-step-pair'),
@@ -565,7 +750,18 @@ async function bootstrapApp() {
     btnDemoPairApprove: byId('btn-demo-pair-approve'),
     btnPairNext: byId('btn-pair-next'),
 
-    // Step 2
+    // Step 2 + Adaptive Prep Cards
+    prepDevmodeDoneBar: byId('prep-devmode-done-bar'),
+    btnReopenDevmode: byId('btn-reopen-devmode'),
+    prepDevmodeCard: byId('prep-devmode-card'),
+    btnOpenAboutDevice: byId('btn-open-about-device'),
+    btnConfirmDevmode: byId('btn-confirm-devmode'),
+    prepDevmodeHint: byId('prep-devmode-hint'),
+    prepWirelessCard: byId('prep-wireless-card'),
+    prepWirelessBadge: byId('prep-wireless-badge'),
+    btnOpenWirelessSettings: byId('btn-open-wireless-settings'),
+    btnScanWirelessPorts: byId('btn-scan-wireless-ports'),
+    wirelessScanStatus: byId('wireless-scan-status'),
     hdcStatusText: byId('hdc-status-text'),
     hdcForm: byId('hdc-form'),
     hdcTargetInput: byId('hdc-target-input'),
@@ -586,6 +782,7 @@ async function bootstrapApp() {
     // Step 3
     authStatusText: byId('auth-status-text'),
     authAuthorizedBox: byId('auth-authorized-box'),
+    authTierBadge: byId('auth-tier-badge'),
     authReusedBadge: byId('auth-reused-badge'),
     authStorageDesc: byId('auth-storage-desc'),
     authUserMasked: byId('auth-user-masked'),
@@ -617,6 +814,7 @@ async function bootstrapApp() {
     btnDemoAuthComplete: byId('btn-demo-auth-complete'),
 
     // Step 4
+    installTierBadge: byId('install-tier-badge'),
     installStatusText: byId('install-status-text'),
     dropZone: byId('drop-zone'),
     hapFileInput: byId('hap-file-input'),
@@ -651,9 +849,22 @@ async function bootstrapApp() {
     hapAbi: byId('hap-abi'),
     hapBeforeSha: byId('hap-before-sha'),
     hapAcls: byId('hap-acls'),
+    hapSigCheckBox: byId('hap-sig-check-box'),
+    hapSigCheckText: byId('hap-sig-check-text'),
+    unverifiedConsentRow: byId('unverified-consent-row'),
+    chkUnverifiedAgreement: byId('chk-unverified-agreement'),
+    unverifiedAgreementBox: byId('unverified-agreement-box'),
+    btnAcceptUnverifiedAgreement: byId('btn-accept-unverified-agreement'),
     profileRenewalBox: byId('profile-renewal-box'),
     profileRenewalText: byId('profile-renewal-text'),
     btnRenewProfile: byId('btn-renew-profile'),
+    vaultRequiredCallout: byId('vault-required-callout'),
+    vaultRequiredTitle: byId('vault-required-title'),
+    vaultRequiredDesc: byId('vault-required-desc'),
+    installVaultForm: byId('install-vault-form'),
+    installVaultPassphrase: byId('install-vault-passphrase'),
+    btnInstallUnlockVault: byId('btn-install-unlock-vault'),
+    installVaultError: byId('install-vault-error'),
     signProgressWrap: byId('sign-progress-wrap'),
     signProgressPhase: byId('sign-progress-phase'),
     signProgressPct: byId('sign-progress-pct'),
@@ -679,6 +890,10 @@ async function bootstrapApp() {
     btnLaunchApp: byId('btn-launch-app'),
     btnInstallAnother: byId('btn-install-another'),
   };
+
+  if (initialEnv.scannedPorts.length > 0 && dom.hdcTargetInput && !dom.hdcTargetInput.value) {
+    dom.hdcTargetInput.value = String(initialEnv.scannedPorts[0]);
+  }
 
   if (isDemo) {
     dom.demoBanner.hidden = false;
@@ -859,6 +1074,131 @@ async function bootstrapApp() {
       dom.vaultCachePersistStatus.textContent = `${v.profileCount} 份 · ${storagePersistLabel}`;
     }
 
+    // ShellBroker 到期急救卡片
+    const rescue = snap.rescue;
+    if (dom.rescueCard && rescue) {
+      dom.rescueCard.hidden = !rescue.visible;
+      if (rescue.visible) {
+        const rStatusMap = {
+          idle: ['待核验同源密钥', 'warn'],
+          checking: ['正在核验…', 'accent'],
+          vault_locked: ['请先解锁保险库', 'warn'],
+          hdc_disconnected: ['请先连接无线调试', 'warn'],
+          matched: ['同源密钥已匹配 · 一键原地复活', 'good'],
+          not_installed: ['未安装目标应用', 'warn'],
+          unknown: ['签名状态未知', 'warn'],
+          mismatch: ['9568332 签名不匹配', 'danger'],
+          key_missing: ['原签名私钥缺失', 'danger'],
+          running: ['正在原地复活…', 'accent'],
+          rescued: ['已原地复活', 'good'],
+          installed_launch_failed: ['已安装 · 唤醒失败', 'warn'],
+          error: ['续签中断', 'danger'],
+        };
+        const [rText, rTone] = rStatusMap[rescue.status] || ['待核验同源密钥', 'warn'];
+        setStatus(dom.rescueStatusBadge, rText, rTone);
+
+        if (dom.rescueStatusDesc) {
+          if (rescue.status === 'vault_locked') {
+            dom.rescueStatusDesc.textContent =
+              '口令保险库已锁定，请先在右侧输入口令解锁以验证原 P-256 签名私钥（绝不会静默生成新密钥）。';
+          } else if (rescue.status === 'hdc_disconnected') {
+            dom.rescueStatusDesc.textContent =
+              '请先在第 2 步连接无线调试，本页将自动调用 bundle-info 核验已装应用签名与本机密钥是否同源。';
+          } else if (rescue.status === 'matched') {
+            dom.rescueStatusDesc.textContent = snap.install.hap
+              ? '请勿卸载！同源 P-256 签名私钥与已装应用匹配，使用同源密钥原位覆盖安装可保留应用数据与授权。'
+              : '同源 P-256 签名私钥已匹配！请选择 ShellBroker 未签名 .hap 后点击「同源密钥已匹配 · 一键原地复活」。';
+          } else if (rescue.status === 'not_installed') {
+            dom.rescueStatusDesc.textContent =
+              '当前设备未安装目标 ShellBroker 应用，无需原地急救，请直接使用第 4 步首次安装。';
+          } else if (rescue.status === 'unknown') {
+            dom.rescueStatusDesc.textContent =
+              '未能确认已装 ShellBroker 的签名身份（appId 缺失或不可读），出于安全已禁止原位急救，请重新检测。';
+          } else if (rescue.status === 'mismatch' || rescue.status === 'key_missing') {
+            dom.rescueStatusDesc.textContent =
+              rescue.error ||
+              '已装应用签名密钥（appId）与本机不匹配（9568332），需手动卸载旧版后重装（本工具绝不自动卸载）。';
+          } else if (rescue.status === 'installed_launch_failed') {
+            dom.rescueStatusDesc.textContent =
+              '原位覆盖安装已成功，但自动唤醒应用失败，请在桌面手动点击打开应用。';
+          } else if (rescue.status === 'rescued') {
+            dom.rescueStatusDesc.textContent =
+              '已完成同源密钥原位覆盖安装并唤醒应用，原有授权与数据已保留。';
+          }
+        }
+        if (dom.rescueExpiredCertWrap) {
+          dom.rescueExpiredCertWrap.hidden = !rescue.hasExpiredCert;
+        }
+        if (dom.rescueProgressText) {
+          dom.rescueProgressText.hidden = !rescue.progress;
+          dom.rescueProgressText.textContent = rescue.progress || '';
+        }
+        if (dom.rescueError) {
+          dom.rescueError.hidden = !rescue.error;
+          dom.rescueError.textContent = rescue.error || '';
+        }
+        if (dom.btnRescueRun) {
+          const canRunRescue =
+            rescue.status === 'matched' &&
+            Boolean(snap.install.hap) &&
+            rescue.status !== 'running';
+          dom.btnRescueRun.disabled = !canRunRescue;
+          dom.btnRescueRun.textContent =
+            rescue.status === 'running'
+              ? '正在执行原地复活…'
+              : '同源密钥已匹配 · 一键原地复活';
+        }
+      }
+    }
+
+    // Advanced Opt-In Toggles (BOTH Default OFF)
+    renderExpiryReminderUi(
+      {
+        checkbox: dom.chkExpiryReminder,
+        statusEl: dom.expiryReminderStatus,
+        errorEl: dom.expiryReminderError,
+      },
+      {
+        enabled: Boolean(snap.preferences?.expiryReminderEnabled),
+        error: snap.expiryReminderError || '',
+        hostSupported: hostBridge.hasMethod('scheduleExpiryReminder'),
+      }
+    );
+    if (dom.chkForegroundAutoRenew) {
+      dom.chkForegroundAutoRenew.checked = Boolean(snap.preferences?.autoRenewEnabled);
+      dom.chkForegroundAutoRenew.disabled = snap.vaultSummary?.persistenceState !== 'unlocked';
+    }
+    if (dom.autoRenewJwtStatus) {
+      if (snap.auth.status === 'authorized' && snap.auth.sessionExpiry) {
+        dom.autoRenewJwtStatus.textContent = `当前华为会话：${snap.auth.sessionExpiry.label}（不承诺跨过期自动免登）`;
+      } else if (snap.auth.status === 'locked') {
+        dom.autoRenewJwtStatus.textContent = '当前华为会话：保险库已锁定（锁定期间绝不后台运行）';
+      } else {
+        dom.autoRenewJwtStatus.textContent = '当前华为会话：未登录';
+      }
+    }
+    if (dom.autoRenewStatusText) {
+      if (!snap.preferences?.autoRenewEnabled) {
+        dom.autoRenewStatusText.textContent =
+          snap.vaultSummary?.persistenceState !== 'unlocked'
+            ? '默认关闭 · 需先启用并解锁口令保险库'
+            : '默认关闭';
+      } else if (snap.autoRenew?.status === 'running') {
+        dom.autoRenewStatusText.textContent = '前台自动同密钥续签执行中…';
+      } else if (snap.autoRenew?.status === 'done') {
+        dom.autoRenewStatusText.textContent = snap.autoRenew.lastResult || '已完成前台同源密钥续签';
+      } else if (snap.autoRenew?.lastResult) {
+        dom.autoRenewStatusText.textContent = snap.autoRenew.lastResult;
+      } else {
+        dom.autoRenewStatusText.textContent = '已开启 · 仅在前台解锁且临期时自动续签';
+      }
+    }
+    if (dom.autoRenewError) {
+      const arErr = snap.autoRenew?.error || '';
+      dom.autoRenewError.hidden = !arErr;
+      dom.autoRenewError.textContent = arErr;
+    }
+
     // ---- Step 1: Pair ----
     const pairLabels = {
       idle: ['未开始', ''],
@@ -884,6 +1224,19 @@ async function bootstrapApp() {
     dom.btnPairNext.hidden = snap.pair.status !== 'approved';
 
     // ---- Step 2: HDC ----
+    renderAdaptivePrepUi(
+      {
+        devModeCard: dom.prepDevmodeCard,
+        devModeDoneBar: dom.prepDevmodeDoneBar,
+        wirelessCard: dom.prepWirelessCard,
+        wirelessBadge: dom.prepWirelessBadge,
+      },
+      {
+        env: snap.env,
+        devModeConfirmed: Boolean(snap.preferences?.devModeConfirmed),
+      }
+    );
+
     const hdcLabels = {
       idle: ['待连接', ''],
       connecting: ['握手中…', 'accent'],
@@ -950,6 +1303,7 @@ async function bootstrapApp() {
     dom.authLoginBox.hidden = isAuthed || isLocked;
 
     if (isAuthed) {
+      renderAccountTierBadge(dom.authTierBadge, snap.auth);
       dom.authUserMasked.textContent = snap.auth.userIdMasked || '已验证开发者';
       dom.authSiteLabel.textContent = snap.auth.site === 'global' ? '海外 Global' : '中国大陆';
       if (snap.auth.persistedInVault) {
@@ -1084,6 +1438,7 @@ async function bootstrapApp() {
     }
 
     // ---- Step 4: Install ----
+    renderAccountTierBadge(dom.installTierBadge, snap.auth);
     const instLabels = {
       idle: ['待选包', ''],
       inspecting: ['解析中…', 'accent'],
@@ -1229,6 +1584,61 @@ async function bootstrapApp() {
         (snap.install.abiCheck && !snap.install.abiCheck.compatible);
       dom.btnSignHap.disabled = disableSignActions;
 
+      // Pre-flight signature match / 9568332 prediction banner
+      if (dom.hapSigCheckBox && dom.hapSigCheckText) {
+        const sc = snap.install.signatureCheck;
+        if (sc && sc.status === 'mismatch') {
+          dom.hapSigCheckBox.hidden = false;
+          dom.hapSigCheckBox.className = 'inline-callout is-danger';
+          dom.hapSigCheckText.textContent =
+            '预检警告（9568332）：已装应用的签名公钥（appId）与本机 P-256 密钥不匹配，覆盖安装会被拦截；如需安装请先手动备份并卸载旧版。';
+        } else if (sc && sc.status === 'match') {
+          dom.hapSigCheckBox.hidden = false;
+          dom.hapSigCheckBox.className = 'inline-callout is-good';
+          dom.hapSigCheckText.textContent =
+            '签名预检通过：已装应用与本机同源 P-256 私钥匹配，原位覆盖安装（bm install -r）可保留全部数据与授权。';
+        } else {
+          dom.hapSigCheckBox.hidden = true;
+          dom.hapSigCheckText.textContent = '';
+        }
+      }
+
+      // Unverified 14-day pre-sign consent checkbox & AGREEMENT_REQUIRED confirmation card
+      if (dom.unverifiedConsentRow) {
+        dom.unverifiedConsentRow.hidden = snap.auth.realName !== false;
+      }
+      if (dom.chkUnverifiedAgreement) {
+        dom.chkUnverifiedAgreement.checked = Boolean(snap.auth.unverifiedAgreementAccepted);
+      }
+      if (dom.unverifiedAgreementBox) {
+        dom.unverifiedAgreementBox.hidden = !snap.install.agreementRequired;
+      }
+
+      if (dom.vaultRequiredCallout) {
+        const pState = snap.vaultSummary?.persistenceState || 'session-only';
+        const needVault =
+          Boolean(snap.install.vaultRequiredForSigning) ||
+          snap.install.errorCode === 'VAULT_REQUIRED_FOR_SIGNING' ||
+          pState !== 'unlocked';
+        dom.vaultRequiredCallout.hidden = !needVault;
+        if (needVault) {
+          const isLocked = pState === 'locked';
+          if (dom.vaultRequiredTitle) {
+            dom.vaultRequiredTitle.textContent = isLocked
+              ? '请先解锁本地口令保险库后再签名'
+              : '首次签名需先创建并解锁本地口令保险库';
+          }
+          if (dom.vaultRequiredDesc) {
+            dom.vaultRequiredDesc.textContent = isLocked
+              ? '本地口令保险库当前处于锁定状态，输入原口令解锁后即可使用同源 P-256 私钥签名与续签。'
+              : '请勿卸载！使用同源密钥原位覆盖安装可保留应用数据与授权；首次签名前需启用口令保险库加密保存私钥，确保 14 天到期后始终可恢复续签。';
+          }
+          if (dom.btnInstallUnlockVault) {
+            dom.btnInstallUnlockVault.textContent = isLocked ? '解锁保险库' : '创建并解锁保险库';
+          }
+        }
+      }
+
       renderProfileExpiryUi(
         {
           badge: dom.hapProfileExpiryBadge,
@@ -1241,9 +1651,15 @@ async function bootstrapApp() {
         {
           busy: disableSignActions,
           certNotReusable: snap.install.errorCode === 'CERT_NOT_REUSABLE',
+          hasSigningKey: Boolean(snap.vaultSummary?.hasSigningKey),
+          signatureMismatch: snap.install.signatureCheck?.status === 'mismatch',
         }
       );
     } else {
+      if (dom.vaultRequiredCallout) {
+        dom.vaultRequiredCallout.hidden = true;
+      }
+
       renderProfileExpiryUi(
         {
           badge: dom.hapProfileExpiryBadge,
@@ -1394,6 +1810,8 @@ async function bootstrapApp() {
       transport,
       vault,
       signer,
+      hostBridge,
+      initialEnv,
       onChange: render,
     });
 
@@ -1469,6 +1887,156 @@ async function bootstrapApp() {
   });
 
   dom.btnPairNext?.addEventListener('click', () => controller?.setActiveStep('hdc'));
+
+  // Step 2 Adaptive Prep Card events (openSettings / confirmDevMode / scanPorts)
+  dom.btnOpenAboutDevice?.addEventListener('click', async () => {
+    const res = await hostBridge.openSettings('about_device');
+    if (dom.prepDevmodeHint) {
+      dom.prepDevmodeHint.hidden = false;
+      dom.prepDevmodeHint.textContent = res.ok
+        ? '已尝试打开系统「关于本机」，连点 7 次软件版本并重启后即可继续。'
+        : '请手动打开手机「设置 → 关于本机」，连续点击 7 次「软件版本」并重启手机。';
+    }
+  });
+
+  dom.btnConfirmDevmode?.addEventListener('click', async () => {
+    await controller?.confirmDevModeEnabled();
+  });
+
+  dom.btnReopenDevmode?.addEventListener('click', async () => {
+    await controller?.reopenDevModeGuide();
+  });
+
+  dom.btnOpenWirelessSettings?.addEventListener('click', async () => {
+    const res = await hostBridge.openSettings('system_wireless_commissioning');
+    if (dom.wirelessScanStatus) {
+      dom.wirelessScanStatus.hidden = false;
+      dom.wirelessScanStatus.textContent = res.ok
+        ? '已尝试打开「无线调试」，开启开关后点击「自动探测端口」或手动填入 5 位端口。'
+        : '请手动前往「设置 → 系统 → 开发者选项 → 无线调试」开启开关并查看 5 位端口号。';
+    }
+  });
+
+  dom.btnScanWirelessPorts?.addEventListener('click', async () => {
+    if (dom.wirelessScanStatus) {
+      dom.wirelessScanStatus.hidden = false;
+      dom.wirelessScanStatus.textContent = '正在探测本机无线调试端口…';
+    }
+    if (isDemo && !hostBridge.hasMethod('scanPorts')) {
+      if (dom.hdcTargetInput) dom.hdcTargetInput.value = '38921';
+      if (dom.wirelessScanStatus) {
+        dom.wirelessScanStatus.textContent = '演练模式已探测并自动填入端口 38921。';
+      }
+      return;
+    }
+    const res = await hostBridge.scanPorts();
+    if (res.ok && res.ports.length > 0) {
+      if (dom.hdcTargetInput) {
+        dom.hdcTargetInput.value = String(res.ports[0]);
+      }
+      if (dom.wirelessScanStatus) {
+        dom.wirelessScanStatus.textContent =
+          res.ports.length === 1
+            ? `已自动探测并填入无线调试端口 ${res.ports[0]}。`
+            : `已探测到端口 ${res.ports.join('、')}，已自动填入 ${res.ports[0]}。`;
+      }
+    } else if (dom.wirelessScanStatus) {
+      dom.wirelessScanStatus.textContent =
+        res.error === 'UNAVAILABLE'
+          ? '当前普通浏览器不支持本机端口探测，请手动输入「无线调试」页面显示的 5 位端口号。'
+          : '未探测到活跃无线调试端口，请确认已开启「无线调试」开关或手动输入 5 位端口。';
+    }
+  });
+
+  // ShellBroker Rescue Card events
+  dom.btnOpenRescue?.addEventListener('click', () => {
+    controller?.openShellBrokerRescue().catch(() => {});
+  });
+
+  dom.btnRescueClose?.addEventListener('click', () => {
+    controller?.closeShellBrokerRescue();
+  });
+
+  dom.btnRescueRecheck?.addEventListener('click', () => {
+    controller?.refreshShellBrokerRescue({ userOpened: true }).catch(() => {});
+  });
+
+  dom.btnRescuePickHap?.addEventListener('click', () => {
+    dom.hapFileInput?.click();
+  });
+
+  dom.btnRescueRun?.addEventListener('click', () => {
+    controller
+      ?.runShellBrokerRescue({
+        deleteExpiredCert: Boolean(dom.chkRescueDeleteExpiredCert?.checked),
+        acceptUnverifiedAgreement: Boolean(dom.chkUnverifiedAgreement?.checked),
+      })
+      .catch(() => {});
+  });
+
+  // P0-5: Abort in-flight signing/install/auto-renew immediately on tab backgrounding
+  document.addEventListener('visibilitychange', () => {
+    controller?.handleVisibilityChange(document.visibilityState);
+  });
+
+  // Advanced Opt-In Toggles (BOTH Default OFF)
+  dom.chkExpiryReminder?.addEventListener('change', async () => {
+    if (!controller) return;
+    await applyExpiryReminderToggle({
+      wantOn: Boolean(dom.chkExpiryReminder.checked),
+      controller,
+      elements: {
+        checkbox: dom.chkExpiryReminder,
+        statusEl: dom.expiryReminderStatus,
+        errorEl: dom.expiryReminderError,
+      },
+      hostSupported: hostBridge.hasMethod('scheduleExpiryReminder'),
+    });
+  });
+
+  // Inline Step 4 vault unlock/create form (P0-3 VAULT_REQUIRED_FOR_SIGNING prompt)
+  dom.installVaultForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!controller) return;
+    const pass = dom.installVaultPassphrase?.value || '';
+    if (dom.installVaultError) {
+      dom.installVaultError.hidden = true;
+      dom.installVaultError.textContent = '';
+    }
+    try {
+      await controller.unlockOrEnableVault(pass);
+      if (dom.installVaultPassphrase) dom.installVaultPassphrase.value = '';
+    } catch (err) {
+      if (dom.installVaultError) {
+        dom.installVaultError.hidden = false;
+        dom.installVaultError.textContent = err instanceof Error ? err.message : String(err);
+      }
+    }
+  });
+
+  dom.chkForegroundAutoRenew?.addEventListener('change', async () => {
+    if (!controller) return;
+    const wantOn = Boolean(dom.chkForegroundAutoRenew.checked);
+    if (dom.autoRenewError) {
+      dom.autoRenewError.hidden = true;
+      dom.autoRenewError.textContent = '';
+    }
+    try {
+      await controller.setAutoRenewEnabled(wantOn);
+      if (wantOn) {
+        await controller.runForegroundAutoRenewIfEligible({
+          isForeground: document.visibilityState !== 'hidden',
+          acceptUnverifiedAgreement: Boolean(dom.chkUnverifiedAgreement?.checked),
+        });
+      }
+    } catch (err) {
+      dom.chkForegroundAutoRenew.checked = false;
+      if (dom.autoRenewError) {
+        dom.autoRenewError.hidden = false;
+        dom.autoRenewError.textContent = err instanceof Error ? err.message : String(err);
+      }
+    }
+  });
 
   // Step 2 events
   dom.hdcForm?.addEventListener('submit', async (ev) => {
@@ -1651,6 +2219,12 @@ async function bootstrapApp() {
     if (res.restored) {
       if (dom.authUnlockPassphrase) dom.authUnlockPassphrase.value = '';
       controller.setNotice('good', '已解锁并完成静默续期。');
+      controller
+        .runForegroundAutoRenewIfEligible({
+          isForeground: document.visibilityState !== 'hidden',
+          acceptUnverifiedAgreement: Boolean(dom.chkUnverifiedAgreement?.checked),
+        })
+        .catch(() => {});
     }
   });
 
@@ -1795,6 +2369,12 @@ async function bootstrapApp() {
     if (file && controller) {
       await controller.selectHap(file).catch(() => {});
       dom.hapFileInput.value = '';
+      controller
+        .runForegroundAutoRenewIfEligible({
+          isForeground: document.visibilityState !== 'hidden',
+          acceptUnverifiedAgreement: Boolean(dom.chkUnverifiedAgreement?.checked),
+        })
+        .catch(() => {});
     }
   });
 
@@ -1825,17 +2405,48 @@ async function bootstrapApp() {
     controller?.selectHap(createDemoHapFile('abi_mismatch')).catch(() => {})
   );
 
+  dom.chkUnverifiedAgreement?.addEventListener('change', () => {
+    controller?.setUnverifiedAgreementAccepted(Boolean(dom.chkUnverifiedAgreement.checked));
+  });
+
+  dom.btnAcceptUnverifiedAgreement?.addEventListener('click', () => {
+    if (!controller) return;
+    controller.setUnverifiedAgreementAccepted(true);
+    controller.prepareAndSignHap({ acceptUnverifiedAgreement: true }).catch(() => {});
+  });
+
   dom.btnSignHap?.addEventListener('click', () =>
-    controller?.prepareAndSignHap().catch(() => {})
+    controller
+      ?.prepareAndSignHap({
+        acceptUnverifiedAgreement: Boolean(dom.chkUnverifiedAgreement?.checked),
+      })
+      .catch(() => {})
   );
   dom.btnRenewProfile?.addEventListener('click', () => {
     if (!controller) return;
-    const canReuse = Boolean(controller.state.install.profileExpiry?.canReuseCert);
-    const certNotReusable = controller.state.install.errorCode === 'CERT_NOT_REUSABLE';
-    if (!canReuse || certNotReusable) {
-      controller.prepareAndSignHap({ forceRefreshProfile: false }).catch(() => {});
+    const action = dom.btnRenewProfile.getAttribute('data-renew-action') || '';
+    const acceptAgreement = Boolean(dom.chkUnverifiedAgreement?.checked);
+    if (action === 'reissue-same-key') {
+      controller
+        .prepareAndSignHap({
+          reissueWithSameKey: true,
+          acceptUnverifiedAgreement: acceptAgreement,
+        })
+        .catch(() => {});
+    } else if (action === 'reissue-cert') {
+      controller
+        .prepareAndSignHap({
+          forceRefreshProfile: false,
+          acceptUnverifiedAgreement: acceptAgreement,
+        })
+        .catch(() => {});
     } else {
-      controller.prepareAndSignHap({ forceRefreshProfile: true }).catch(() => {});
+      controller
+        .prepareAndSignHap({
+          forceRefreshProfile: true,
+          acceptUnverifiedAgreement: acceptAgreement,
+        })
+        .catch(() => {});
     }
   });
   dom.btnResignHap?.addEventListener('click', () =>

@@ -35,14 +35,19 @@
           <path d="M14 18.2 16.9 21.1 22.6 15.0" stroke="var(--rosepine-on-accent)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div class="brand-text">
-          <strong>无线调试控制台</strong>
+          <strong>无线调试工作台</strong>
           <span id="bridge-status-text">正在检测本机桥接…</span>
         </div>
       </div>
-      <div class="theme-switch" role="group" aria-label="外观主题">
-        <button class="theme-opt" type="button" data-theme-choice="auto" aria-pressed="true">自动</button>
-        <button class="theme-opt" type="button" data-theme-choice="light" aria-pressed="false">Dawn</button>
-        <button class="theme-opt" type="button" data-theme-choice="dark" aria-pressed="false">Rosé Pine</button>
+      <div class="topbar-controls">
+        <button id="btn-open-rescue" class="btn-subtle rescue-trigger-btn" type="button">
+          应用到期打不开？急救续签
+        </button>
+        <div class="theme-switch" role="group" aria-label="外观主题">
+          <button class="theme-opt" type="button" data-theme-choice="auto" aria-pressed="true">自动</button>
+          <button class="theme-opt" type="button" data-theme-choice="light" aria-pressed="false">Dawn</button>
+          <button class="theme-opt" type="button" data-theme-choice="dark" aria-pressed="false">Rosé Pine</button>
+        </div>
       </div>
     </div>
   </header>
@@ -72,6 +77,75 @@
       <button id="btn-notice-close" class="btn-icon" type="button" aria-label="关闭提示">✕</button>
     </div>
   </div>
+
+  <!-- ShellBroker 到期打不开急救预案卡片 -->
+  <section
+    id="shellbroker-rescue-card"
+    class="container rescue-wrap"
+    aria-labelledby="rescue-card-title"
+    hidden
+  >
+    <div class="card rescue-card">
+      <div class="card-head">
+        <div class="rescue-title-group">
+          <h2 id="rescue-card-title">ShellBroker 到期打不开？原地急救续签</h2>
+          <span id="rescue-status-badge" class="status-text is-warn">待核验同源密钥</span>
+        </div>
+        <button id="btn-rescue-close" class="btn-icon" type="button" aria-label="收起急救卡片">✕</button>
+      </div>
+
+      <p class="rescue-banner-strong">请勿卸载！使用同源密钥原位覆盖安装可保留应用数据与授权</p>
+
+      <!-- Lightweight Inline Rosé Pine SVG Rescue Flow Diagram -->
+      <figure class="svg-diagram-box" aria-label="原地覆盖续签急救流程示意图">
+        <svg class="guide-svg" viewBox="0 0 680 86" role="img" aria-label="一请勿卸载，二核验同源私钥，三同密钥续签证书，四原位覆盖复活">
+          <rect class="svg-node svg-node-warn" x="4" y="10" width="144" height="66" rx="12"/>
+          <text class="svg-node-title" x="76" y="37" text-anchor="middle">1. 切勿卸载</text>
+          <text class="svg-node-sub" x="76" y="58" text-anchor="middle">保住全部数据授权</text>
+
+          <path class="svg-connector" d="M154 43 H176 M169 37 L176 43 L169 49"/>
+
+          <rect class="svg-node" x="180" y="10" width="148" height="66" rx="12"/>
+          <text class="svg-node-title" x="254" y="37" text-anchor="middle">2. 核验同源私钥</text>
+          <text class="svg-node-sub" x="254" y="58" text-anchor="middle">比对 SPKI / appId</text>
+
+          <path class="svg-connector" d="M334 43 H356 M349 37 L356 43 L349 49"/>
+
+          <rect class="svg-node" x="360" y="10" width="148" height="66" rx="12"/>
+          <text class="svg-node-title" x="434" y="37" text-anchor="middle">3. 同密钥续签</text>
+          <text class="svg-node-sub" x="434" y="58" text-anchor="middle">重签 14 天证书</text>
+
+          <path class="svg-connector" d="M514 43 H536 M529 37 L536 43 L529 49"/>
+
+          <rect class="svg-node svg-node-good" x="540" y="10" width="136" height="66" rx="12"/>
+          <text class="svg-node-title" x="608" y="37" text-anchor="middle">4. 原位覆盖复活</text>
+          <text class="svg-node-sub" x="608" y="58" text-anchor="middle">bm install -r 唤醒</text>
+        </svg>
+      </figure>
+
+      <p id="rescue-status-desc" class="muted-line">
+        连接无线调试并解锁口令保险库后，将自动比对已装应用 <code>appId</code> 与本机 P-256 签名私钥。
+      </p>
+
+      <label id="rescue-expired-cert-wrap" class="checkbox-row" hidden>
+        <input id="chk-rescue-delete-expired-cert" type="checkbox">
+        <span>确认删除已过期的旧 <code>SBWeb_</code> 调试证书以释放配额，并用同一把 P-256 私钥重新签发</span>
+      </label>
+
+      <p id="rescue-progress-text" class="rescue-progress" role="status" aria-live="polite" hidden></p>
+      <div id="rescue-error" class="inline-error" role="alert" hidden></div>
+
+      <div class="btn-row">
+        <button id="btn-rescue-run" class="btn btn-primary btn-sm" type="button">
+          同源密钥已匹配 · 一键原地复活
+        </button>
+        <button id="btn-rescue-pick-hap" class="btn btn-secondary btn-sm" type="button">
+          选择 ShellBroker .hap
+        </button>
+        <button id="btn-rescue-recheck" class="btn-link" type="button">重新检测签名</button>
+      </div>
+    </div>
+  </section>
 
   <!-- Main Workspace (Mobile: Stepper -> Active Step -> Vault; Foldable/Desktop: Left Rail + Main Panel) -->
   <main class="container workspace-grid fold-split">
@@ -145,7 +219,7 @@
         </div>
       </article>
 
-      <!-- STEP 2: WIRELESS HDC -->
+      <!-- STEP 2: WIRELESS HDC (with Web-Driven Adaptive Prep Cards + Crisp Inline SVG Diagrams) -->
       <article id="panel-hdc" class="card step-card" hidden>
         <div class="step-head">
           <div class="heading-with-info">
@@ -163,9 +237,95 @@
           </div>
           <span id="hdc-status-text" class="status-text">待连接</span>
         </div>
-        <p class="step-lead">输入手机「无线调试」页面显示的 5 位端口号。</p>
+        <p class="step-lead">按下方自适应指引开启无线调试，填入或自动探测 5 位端口号。</p>
 
-        <form id="hdc-form" class="form-stack" novalidate>
+        <!-- Adaptive Prep 1 Collapsed Bar (shown when devMode === 'on'|'likely_on' or user confirmed) -->
+        <div id="prep-devmode-done-bar" class="prep-done-bar" hidden>
+          <span class="prep-done-text">✅ 准备 1 · 开发者模式已开启</span>
+          <button id="btn-reopen-devmode" class="btn-link btn-link-compact" type="button">查看指引</button>
+        </div>
+
+        <!-- Adaptive Prep 1 Card (highlighted for brand-new user when devMode === 'unknown') -->
+        <section id="prep-devmode-card" class="prep-card is-highlighted" aria-labelledby="prep-devmode-title">
+          <div class="card-head">
+            <h3 id="prep-devmode-title">准备 1 · 开启开发者模式并重启</h3>
+            <span class="status-text is-accent">首次使用</span>
+          </div>
+          <figure class="svg-diagram-box" aria-label="开启开发者模式步骤图">
+            <svg class="guide-svg" viewBox="0 0 640 84" role="img" aria-label="设置，关于本机，连点7次软件版本，重启手机">
+              <rect class="svg-node" x="4" y="10" width="132" height="64" rx="12"/>
+              <text class="svg-node-title" x="70" y="37" text-anchor="middle">打开设置</text>
+              <text class="svg-node-sub" x="70" y="57" text-anchor="middle">系统设置首页</text>
+
+              <path class="svg-connector" d="M142 42 H164 M157 36 L164 42 L157 48"/>
+
+              <rect class="svg-node" x="168" y="10" width="132" height="64" rx="12"/>
+              <text class="svg-node-title" x="234" y="37" text-anchor="middle">关于本机</text>
+              <text class="svg-node-sub" x="234" y="57" text-anchor="middle">找到软件版本</text>
+
+              <path class="svg-connector" d="M306 42 H328 M321 36 L328 42 L321 48"/>
+
+              <rect class="svg-node svg-node-accent" x="332" y="10" width="144" height="64" rx="12"/>
+              <text class="svg-node-title" x="404" y="37" text-anchor="middle">连点 7 次软件版本</text>
+              <text class="svg-node-sub" x="404" y="57" text-anchor="middle">输入锁屏密码确认</text>
+
+              <path class="svg-connector" d="M482 42 H504 M497 36 L504 42 L497 48"/>
+
+              <rect class="svg-node svg-node-good" x="508" y="10" width="128" height="64" rx="12"/>
+              <text class="svg-node-title" x="572" y="37" text-anchor="middle">重启手机</text>
+              <text class="svg-node-sub" x="572" y="57" text-anchor="middle">生效开发者选项</text>
+            </svg>
+          </figure>
+          <div class="btn-row btn-row-tight">
+            <button id="btn-open-about-device" class="btn btn-primary btn-sm" type="button">
+              前往设置 · 关于本机
+            </button>
+            <button id="btn-confirm-devmode" class="btn btn-secondary btn-sm" type="button">
+              我已开启开发者模式 → 直跳无线调试
+            </button>
+          </div>
+          <p id="prep-devmode-hint" class="muted-line prep-hint" hidden></p>
+        </section>
+
+        <!-- Adaptive Prep 2 Card: Wireless Debugging + Auto Port Scan -->
+        <section id="prep-wireless-card" class="prep-card" aria-labelledby="prep-wireless-title">
+          <div class="card-head">
+            <h3 id="prep-wireless-title">开启无线调试并连接</h3>
+            <span id="prep-wireless-badge" class="status-text">下一步</span>
+          </div>
+          <figure class="svg-diagram-box" aria-label="开启无线调试并读取端口号示意图">
+            <svg class="guide-svg" viewBox="0 0 640 84" role="img" aria-label="打开无线调试开关，读取5位端口号并自动回填">
+              <rect class="svg-node" x="4" y="10" width="196" height="64" rx="12"/>
+              <text class="svg-node-title" x="22" y="36">无线调试</text>
+              <text class="svg-node-sub" x="22" y="56">系统 → 开发者选项</text>
+              <rect class="svg-toggle-track" x="144" y="29" width="40" height="22" rx="11"/>
+              <circle class="svg-toggle-knob" cx="173" cy="40" r="8"/>
+
+              <path class="svg-connector" d="M208 42 H234 M227 36 L234 42 L227 48"/>
+
+              <rect class="svg-node svg-node-accent" x="240" y="10" width="184" height="64" rx="12"/>
+              <text class="svg-node-title" x="332" y="35" text-anchor="middle">IP 与 5 位端口号</text>
+              <text class="svg-node-mono" x="332" y="57" text-anchor="middle">127.0.0.1 : 38921</text>
+
+              <path class="svg-connector" d="M432 42 H458 M451 36 L458 42 L451 48"/>
+
+              <rect class="svg-node svg-node-good" x="464" y="10" width="172" height="64" rx="12"/>
+              <text class="svg-node-title" x="550" y="37" text-anchor="middle">自动探测 / 填入</text>
+              <text class="svg-node-sub" x="550" y="57" text-anchor="middle">点击信任即可连接</text>
+            </svg>
+          </figure>
+          <div class="btn-row btn-row-tight">
+            <button id="btn-open-wireless-settings" class="btn btn-secondary btn-sm" type="button">
+              打开无线调试设置
+            </button>
+            <button id="btn-scan-wireless-ports" class="btn btn-secondary btn-sm" type="button">
+              自动探测端口
+            </button>
+          </div>
+          <p id="wireless-scan-status" class="muted-line prep-hint" role="status" aria-live="polite" hidden></p>
+        </section>
+
+        <form id="hdc-form" class="form-stack hdc-connect-form" novalidate>
           <label class="field">
             <span>无线调试端口（5 位数字，可选 <code>IP:端口</code>）</span>
             <input
@@ -225,12 +385,26 @@
           </div>
           <span id="auth-status-text" class="status-text">未登录</span>
         </div>
-        <p class="step-lead">登录一次用于向华为官方申请调试证书与 Profile。</p>
+        <p class="step-lead">登录一次向华为申请调试证书：未实名账号可直接签发 14 天签名，实名个人开发者享 180 天有效期。</p>
 
         <!-- Authorized State -->
         <div id="auth-authorized-box" class="result-panel is-good" hidden>
           <div class="card-head">
-            <h3>已登录</h3>
+            <div class="heading-with-info">
+              <h3>已登录</h3>
+              <span id="auth-tier-badge" class="status-text is-accent" hidden>未实名账号 · 14 天调试签名</span>
+              <button
+                id="btn-auth-tier-info"
+                class="info-btn"
+                type="button"
+                aria-label="了解更多"
+                aria-expanded="false"
+                aria-controls="popover-unverified-14d"
+                aria-haspopup="dialog"
+              >
+                <span class="info-btn-circle" aria-hidden="true">i</span>
+              </button>
+            </div>
             <span id="auth-reused-badge" class="status-text is-good">仅本次会话</span>
           </div>
           <p id="auth-storage-desc" class="muted-line">令牌仅存于当前页面内存，关闭标签页自动清除。</p>
@@ -315,7 +489,7 @@
 
           <label class="checkbox-row">
             <input id="chk-auth-persist" type="checkbox">
-            <span>跨重启记住登录（通过口令加密保存，约 30 天免重登）</span>
+            <span>跨重启记住登录与同源私钥（口令加密保存，后续续签覆盖不丢应用数据）</span>
           </label>
 
           <div id="auth-passphrase-wrap" class="form-stack" hidden>
@@ -362,7 +536,10 @@
               <span class="info-btn-circle" aria-hidden="true">i</span>
             </button>
           </div>
-          <span id="install-status-text" class="status-text">待选包</span>
+          <div class="meta-tags">
+            <span id="install-tier-badge" class="status-text is-accent" hidden></span>
+            <span id="install-status-text" class="status-text">待选包</span>
+          </div>
         </div>
         <p class="step-lead">选择本机任意未签名 <code>.hap</code> 文件，或使用占位示例包验证流程。</p>
 
@@ -404,6 +581,27 @@
             <div class="kv-span-2"><dt>受限权限</dt><dd id="hap-acls" class="mono">无</dd></div>
           </dl>
 
+          <!-- Pre-Flight Signature Match / 9568332 Prediction Banner -->
+          <div id="hap-sig-check-box" class="inline-callout" role="status" hidden>
+            <p id="hap-sig-check-text" class="verify-callout-text"></p>
+          </div>
+
+          <!-- Pre-Sign Explicit Consent for Unverified 14-Day Huawei Account -->
+          <label id="unverified-consent-row" class="checkbox-row consent-row" hidden>
+            <input id="chk-unverified-agreement" type="checkbox">
+            <span>我已阅读并同意签署华为未实名账号 14 天调试签名协议</span>
+          </label>
+
+          <!-- AGREEMENT_REQUIRED 1-Tap Consent Recovery Card -->
+          <div id="unverified-agreement-box" class="inline-callout is-accent" role="status" hidden>
+            <p class="verify-callout-text">当前为未实名华为账号，需先同意华为 14 天调试签名协议后才可签发调试证书与 Profile。</p>
+            <div class="btn-row btn-row-tight">
+              <button id="btn-accept-unverified-agreement" class="btn btn-primary btn-sm" type="button">
+                同意协议并继续签发（14 天）
+              </button>
+            </div>
+          </div>
+
           <div id="profile-renewal-box" class="inline-callout is-warn" role="status" hidden>
             <p id="profile-renewal-text" class="verify-callout-text"></p>
             <div class="btn-row btn-row-tight">
@@ -411,6 +609,30 @@
                 续签 Profile（保留原密钥，应用数据不丢失）
               </button>
             </div>
+          </div>
+
+          <div id="vault-required-callout" class="inline-callout is-warn" role="status" hidden>
+            <strong id="vault-required-title">首次签名需先启用并解锁本地口令保险库</strong>
+            <p id="vault-required-desc" class="verify-callout-text">
+              为确保 14 天到期后始终可用同源 P-256 私钥原位续签（保留应用数据与授权），首次签名前请先设置至少 10 位口令（或解锁已有保险库）。
+            </p>
+            <form id="install-vault-form" class="form-stack" novalidate>
+              <label class="field">
+                <span>本地口令保险库密码</span>
+                <input
+                  id="install-vault-passphrase"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="输入 10 位以上口令或 4 个词"
+                >
+              </label>
+              <div id="install-vault-error" class="inline-error" role="alert" hidden></div>
+              <div class="btn-row btn-row-tight">
+                <button id="btn-install-unlock-vault" class="btn btn-primary btn-sm" type="submit">
+                  启用并解锁保险库
+                </button>
+              </div>
+            </form>
           </div>
 
           <div id="sign-progress-wrap" class="progress-wrap" hidden>
@@ -480,7 +702,7 @@
           <p id="quota-recovery-empty" class="muted-line quota-recovery-empty" hidden></p>
         </section>
 
-        <!-- Ordinary Huawei Account Real-Name Verification Guidance (realName === false / NO_DEVELOPER_TEAM / NOT_HARMONY_USER) -->
+        <!-- Real-Name Verification Guidance (shown only on NO_DEVELOPER_TEAM / NOT_HARMONY_USER / REAL_NAME_REQUIRED) -->
         <div id="install-verify-callout" class="inline-callout is-warn" role="status" hidden>
           <p class="verify-callout-text">当前华为账号尚未完成免费个人开发者实名认证（¥0，手机 1–3 分钟完成）。</p>
           <div class="btn-row btn-row-tight">
@@ -521,7 +743,7 @@
       </article>
     </section>
 
-    <!-- Secondary Rail: Connected Device + Local Passphrase Vault -->
+    <!-- Secondary Rail: Connected Device + Local Passphrase Vault + Collapsed Advanced Opt-In Toggles -->
     <aside class="sidebar-meta">
       <!-- Connected Device Summary -->
       <section id="sidebar-device-card" class="card" hidden>
@@ -597,10 +819,37 @@
           </div>
         </div>
       </section>
+
+      <!-- Collapsed Advanced Opt-In Toggles (BOTH Default OFF) -->
+      <details id="advanced-renew-drawer" class="card advanced-drawer">
+        <summary class="advanced-drawer-summary">高级 · 到期提醒与自动续签（默认关闭）</summary>
+        <div class="advanced-drawer-body">
+          <div class="toggle-item">
+            <label class="checkbox-row toggle-label">
+              <input id="chk-expiry-reminder" type="checkbox">
+              <span><strong>到期前系统提醒</strong></span>
+            </label>
+            <p class="toggle-desc">在有效截止日期（<code>min(证书, Profile)</code>）前 3 天触发本地通知，仅提醒不后台签名。</p>
+            <p id="expiry-reminder-status" class="toggle-status">默认关闭</p>
+            <div id="expiry-reminder-error" class="inline-error" role="alert" hidden></div>
+          </div>
+
+          <div class="toggle-item">
+            <label class="checkbox-row toggle-label">
+              <input id="chk-foreground-autorenew" type="checkbox">
+              <span><strong>前台临期自动同密钥续签</strong></span>
+            </label>
+            <p class="toggle-desc">需开启并解锁口令保险库；仅在你打开工作台、处于临期窗口、登录有效且已连无线调试时自动执行，绝不在后台或锁定时运行。</p>
+            <p id="autorenew-jwt-status" class="toggle-status tabular">当前华为会话：未登录</p>
+            <p id="autorenew-status-text" class="toggle-status">默认关闭</p>
+            <div id="autorenew-error" class="inline-error" hidden></div>
+          </div>
+        </div>
+      </details>
     </aside>
   </main>
 
-  <!-- Accessible (i) Info Popovers (5 items) -->
+  <!-- Accessible (i) Info Popovers -->
   <div id="info-backdrop" class="info-backdrop" hidden></div>
 
   <div
@@ -654,9 +903,37 @@
       <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
     </div>
     <div class="info-popover-body">
-      <p>仅在首次签发调试证书或新包名 Profile 时需要登录华为开发者账号，所有请求由本机桥接直连华为官方接口，不经由第三方中转。</p>
-      <p>手机浏览器原生支持账号密码自动填充与短信验证码，无需切换电脑版；点击「允许」后会自动跳回本页。</p>
-      <p>勾选跨重启记住登录并设置保险库口令后，约 30 天内可静默续期免重登。</p>
+      <p>仅在首次签发调试证书或新包名 Profile 时需要登录华为账号，所有请求由本机桥接直连华为官方接口，不经由第三方中转。</p>
+      <p>未实名中国大陆华为账号可直接签发 14 天调试签名；已实名个人开发者享 180 天调试签名。</p>
+      <p>勾选跨重启记住登录并设置保险库口令后，可在会话有效期内自动静默续期，同时无损保存同源 P-256 私钥。</p>
+    </div>
+  </div>
+
+  <div
+    id="popover-unverified-14d"
+    class="info-popover"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="popover-unverified-14d-title"
+    hidden
+  >
+    <div class="info-popover-head">
+      <h3 id="popover-unverified-14d-title" class="info-popover-title">14 天未实名签名与 180 天实名认证</h3>
+      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="info-popover-body">
+      <p><strong>未实名账号可直接签发 14 天调试签名；如需 180 天有效期，可随时 0 元完成个人实名认证。</strong></p>
+      <p>请勿卸载！只要口令保险库中的同源 P-256 签名私钥完好，14 天证书到期后使用同源密钥原位覆盖安装（<code>bm install -r</code>）可保留应用数据与授权。</p>
+      <p>
+        <a
+          id="popover-enroll-link"
+          href="https://developer.huawei.com/consumer/cn/verified/enrollment"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          前往官方 0 元个人开发者实名认证 ↗
+        </a>
+      </p>
     </div>
   </div>
 
@@ -674,8 +951,8 @@
     </div>
     <div class="info-popover-body">
       <p><code>127.0.0.1:41761</code> 是共享本地端口而非应用私有沙箱，因此 IndexedDB 绝不存放裸私钥句柄。</p>
-      <p>默认仅在当前页面内存运行，关闭即清空；设置至少 10 位口令后，私钥、令牌与 Profile 会以 <code>PBKDF2 + AES-GCM</code> 密文封装保存。</p>
-      <p>建议在首次签发证书前设置口令：清除浏览器数据会导致私钥丢失，后续原地更新已装应用会触发签名冲突 <code>9568332</code>。</p>
+      <p>默认仅在当前页面内存运行，关闭即清空；设置至少 10 位口令后，当前会话中的 P-256 签名私钥、令牌与 Profile 会无损迁移并以 <code>PBKDF2 + AES-GCM</code> 密文封装保存。</p>
+      <p>保留同一把 P-256 私钥后，无论 14 天或 180 天证书到期重签，均可原地覆盖保留全部应用数据。</p>
     </div>
   </div>
 

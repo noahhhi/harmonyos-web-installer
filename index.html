@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-  <title>HarmonyOS 无线调试网页配对</title>
+  <title>HarmonyOS 无线调试网页工作台</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%23286983'/%3E%3Cpath d='M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27 18 29.5 12.4 27 8.5 23.3 8.5 18.2V11.4L18 7.5Z' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14 18.2 16.9 21.1 22.6 15' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./rosepine-tokens.css">
   <link rel="stylesheet" href="./pages.css">
@@ -21,7 +21,7 @@
           <path d="M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27.0 18 29.5C12.4 27.0 8.5 23.3 8.5 18.2V11.4L18 7.5Z" stroke="var(--rosepine-on-accent)" stroke-width="2" stroke-linejoin="round"/>
           <path d="M14 18.2 16.9 21.1 22.6 15.0" stroke="var(--rosepine-on-accent)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="brand-name">无线调试配对台</span>
+        <span class="brand-name">无线调试工作台</span>
       </div>
       <div class="theme-switch" role="group" aria-label="外观主题">
         <button class="theme-opt" type="button" data-theme-choice="auto" aria-pressed="true">自动</button>
@@ -53,29 +53,49 @@
       </button>
     </div>
 
-    <!-- Primary Surface: Zero-Command 3-Step Tap-Tap-Tap Entry -->
+    <!-- Optional Read-Only Docs Context Banner (populated solely from URL hash hints, zero network fetch) -->
+    <div id="docs-env-banner" class="docs-env-banner" role="status" hidden>
+      <span id="docs-env-text"></span>
+    </div>
+
+    <!-- Primary Surface: Zero-Command 2-Step PineTerm Entry -->
     <section class="card card-hero" aria-labelledby="hero-title">
       <div class="hero-main">
-        <h1 id="hero-title">HarmonyOS 无线调试网页配对与自签名安装台</h1>
+        <h1 id="hero-title">两步免命令行进入本机无线调试工作台</h1>
         <p class="hero-lead">
-          三步完成无线调试配对、华为开发者登录与本地 <code>.hap</code> 签名安装，私钥与令牌全部留在本机。
+          未实名华为账号也可直接签发 14 天调试签名，同源私钥全程留在本机加密保险库，续签覆盖不丢应用数据。
         </p>
-        <div class="hero-actions">
-          <a id="btn-open-console" class="btn btn-primary" href="http://127.0.0.1:41761/">
-            打开本机安装台
-          </a>
-          <a id="btn-open-demo" class="btn btn-secondary" href="./app.html?demo=1">
-            离线试玩
-          </a>
-        </div>
+
+        <!-- Lightweight Rosé Pine Inline SVG 2-Step Diagram (zero inline style, zero external image) -->
+        <figure class="hero-diagram" aria-label="两步进入工作台流程示意图">
+          <svg class="flow-svg" viewBox="0 0 640 124" role="img" aria-label="步骤一安装松端，步骤二唤起本机工作台">
+            <rect class="svg-card" x="6" y="10" width="248" height="104" rx="16"/>
+            <circle class="svg-badge" cx="38" cy="40" r="14"/>
+            <text class="svg-badge-num" x="38" y="45" text-anchor="middle">1</text>
+            <text class="svg-title" x="62" y="45">应用市场安装 PineTerm</text>
+            <text class="svg-sub" x="24" y="74">开源松端 · 零命令行体验</text>
+            <text class="svg-sub" x="24" y="96">商店纯净版仅含文档与终端</text>
+
+            <path class="svg-arrow" d="M270 62 H366 M354 52 L366 62 L354 72"/>
+            <rect class="svg-pill" x="278" y="28" width="84" height="22" rx="11"/>
+            <text class="svg-pill-text" x="320" y="43" text-anchor="middle">精确唤起</text>
+
+            <rect class="svg-card svg-card-accent" x="386" y="10" width="248" height="104" rx="16"/>
+            <circle class="svg-badge svg-badge-accent" cx="418" cy="40" r="14"/>
+            <text class="svg-badge-num-accent" x="418" y="45" text-anchor="middle">2</text>
+            <text class="svg-title" x="442" y="45">在松端中打开工作台</text>
+            <text class="svg-mono" x="404" y="74">pineterm://workspace</text>
+            <text class="svg-sub" x="404" y="96">防钓鱼校验 · 本地签装与续期</text>
+          </svg>
+        </figure>
       </div>
 
-      <ol class="flow-list" aria-label="三步快速进入流程">
-        <li class="flow-item">
+      <ol class="flow-list flow-list-two" aria-label="两步快速进入流程">
+        <li class="flow-item flow-step-card">
           <span class="flow-num">1</span>
           <div class="flow-body">
             <div class="heading-with-info">
-              <h2>安装配套终端</h2>
+              <h2>下载终端 PineTerm（松端）</h2>
               <button
                 class="info-btn"
                 type="button"
@@ -87,54 +107,58 @@
                 <span class="info-btn-circle" aria-hidden="true">i</span>
               </button>
             </div>
-            <p>即将上架应用市场的开源终端，内置本机通道，免输命令。</p>
+            <p>前往华为应用市场搜索并安装开源终端 <strong>PineTerm（松端）</strong>。</p>
             <div class="flow-inline-actions">
-              <button id="btn-companion-appgallery" class="btn btn-secondary btn-sm flow-slot-btn" type="button" disabled>
-                应用市场入口（即将上架）
-              </button>
+              <a
+                id="btn-pineterm-appgallery"
+                class="btn btn-secondary btn-sm"
+                href="https://appgallery.huawei.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                前往华为应用市场 ↗
+              </a>
             </div>
           </div>
         </li>
-        <li class="flow-item">
-          <span class="flow-num">2</span>
+
+        <li class="flow-item flow-step-card is-primary-step">
+          <span class="flow-num is-accent">2</span>
           <div class="flow-body">
             <div class="heading-with-info">
-              <h2>开启开发者模式与无线调试</h2>
+              <h2>在松端中打开工作台</h2>
               <button
                 class="info-btn"
                 type="button"
                 aria-label="了解更多"
                 aria-expanded="false"
-                aria-controls="popover-dev-wireless"
+                aria-controls="popover-workspace-deeplink"
                 aria-haspopup="dialog"
               >
                 <span class="info-btn-circle" aria-hidden="true">i</span>
               </button>
             </div>
-            <p>打开「设置 → 系统 → 开发者选项 → 无线调试」，记下 5 位端口。</p>
-          </div>
-        </li>
-        <li class="flow-item">
-          <span class="flow-num">3</span>
-          <div class="flow-body">
-            <h2>一键进入本机安装台</h2>
-            <p>同源直连 <code>127.0.0.1:41761</code> 配对签名，或先离线试玩。</p>
+            <p>精确深度链接 <code>pineterm://workspace</code> 直达本机工作台，免手敲命令。</p>
             <div class="flow-inline-actions">
-              <a class="flow-link" href="http://127.0.0.1:41761/">打开本机安装台</a>
-              <span class="flow-sep" aria-hidden="true">·</span>
-              <a class="flow-link" href="./app.html?demo=1">离线试玩</a>
+              <a
+                id="btn-open-pineterm-workspace"
+                class="btn btn-primary"
+                href="pineterm://workspace"
+              >
+                下一步 · 在松端中打开工作台
+              </a>
             </div>
           </div>
         </li>
       </ol>
     </section>
 
-    <!-- Secondary Collapsible Fallback: HiSH (Last Resort) -->
+    <!-- Secondary Collapsible Fallback: Manual Loopback Console / HiSH Last Resort -->
     <section class="card card-fallback" aria-labelledby="fallback-title">
       <div class="fallback-head">
         <div class="fallback-head-copy">
           <div class="heading-with-info">
-            <h2 id="fallback-title">无配套终端时（极端兜底：HiSH）</h2>
+            <h2 id="fallback-title">或手动打开本机工作台 / 备用方案（最后手段）</h2>
             <button
               class="info-btn"
               type="button"
@@ -146,7 +170,7 @@
               <span class="info-btn-circle" aria-hidden="true">i</span>
             </button>
           </div>
-          <p class="fallback-sub">已有配套终端或本机桥接时无需展开；仅极端无桥接冷启动时作为临时兜底。</p>
+          <p class="fallback-sub">已启动本机回环桥接、需要离线演练，或无松端时使用 HiSH 过渡可展开。</p>
         </div>
         <button
           id="btn-toggle-hish"
@@ -155,104 +179,121 @@
           aria-expanded="false"
           aria-controls="hish-fallback-body"
         >
-          展开步骤
+          展开备用入口
         </button>
       </div>
 
-      <div id="hish-fallback-body" class="fallback-body fold-split" hidden>
-        <!-- Left: Compact HiSH Setup -->
-        <div class="fallback-col">
-          <h3 class="sub-heading">HiSH 临时准备</h3>
-          <ol class="step-list">
-            <li>
-              <strong>新建 QEMU Alpine 实例</strong>
-              <p>
-                在 <a href="https://appgallery.huawei.com/app/detail?id=app.hackeris.hish" rel="noopener noreferrer" target="_blank">HiSH ↗</a> 中选择 QEMU（旧版）与内置 Alpine Linux。
-              </p>
-            </li>
-            <li>
-              <div class="heading-with-info">
-                <strong>单端口映射 <code>41761 → 41761</code> 并开启后台运行</strong>
-                <button
-                  class="info-btn"
-                  type="button"
-                  aria-label="了解更多"
-                  aria-expanded="false"
-                  aria-controls="popover-hish-port"
-                  aria-haspopup="dialog"
-                >
-                  <span class="info-btn-circle" aria-hidden="true">i</span>
-                </button>
-              </div>
-              <p>映射客户机 <code>41761</code> 到主机 <code>41761</code>，并开启 HiSH「设置 → 后台运行」。</p>
-            </li>
-            <li>
-              <strong>启动桥接并打开无线调试</strong>
-              <p>在终端运行 <code>sb-bridge</code>，并在系统开发者选项中开启无线调试。</p>
-            </li>
-          </ol>
+      <div id="hish-fallback-body" class="fallback-body" hidden>
+        <div class="manual-entry-strip">
+          <div class="manual-entry-copy">
+            <strong>直接打开本机工作台或离线试玩</strong>
+            <p>本机已监听 <code>127.0.0.1:41761</code> 时可同源直连，也可免设备离线体验全流程。</p>
+          </div>
+          <div class="manual-entry-actions">
+            <a id="btn-open-console" class="btn btn-primary btn-sm" href="http://127.0.0.1:41761/">
+              打开本机工作台
+            </a>
+            <a id="btn-open-demo" class="btn btn-secondary btn-sm" href="./app.html?demo=1">
+              离线试玩
+            </a>
+          </div>
         </div>
 
-        <!-- Right: Bridge Launch Command -->
-        <div class="fallback-col">
-          <div class="cmd-head">
-            <h3 class="sub-heading">启动本地微桥接</h3>
-            <span id="sha-status" class="status-tag">仅网页配对模式</span>
+        <div class="fallback-cols fold-split">
+          <!-- Left: Compact HiSH Setup -->
+          <div class="fallback-col">
+            <h3 class="sub-heading">备用方案：HiSH 临时微桥接</h3>
+            <ol class="step-list">
+              <li>
+                <strong>新建 QEMU Alpine 实例</strong>
+                <p>
+                  在 <a href="https://appgallery.huawei.com/app/detail?id=app.hackeris.hish" rel="noopener noreferrer" target="_blank">HiSH ↗</a> 中选择 QEMU（旧版）与内置 Alpine Linux。
+                </p>
+              </li>
+              <li>
+                <div class="heading-with-info">
+                  <strong>单端口映射 <code>41761 → 41761</code> 并开启后台运行</strong>
+                  <button
+                    class="info-btn"
+                    type="button"
+                    aria-label="了解更多"
+                    aria-expanded="false"
+                    aria-controls="popover-hish-port"
+                    aria-haspopup="dialog"
+                  >
+                    <span class="info-btn-circle" aria-hidden="true">i</span>
+                  </button>
+                </div>
+                <p>映射客户机 <code>41761</code> 到主机 <code>41761</code>，并开启 HiSH「设置 → 后台运行」。</p>
+              </li>
+              <li>
+                <strong>启动桥接并打开无线调试</strong>
+                <p>在终端运行 <code>sb-bridge</code>，并在系统开发者选项中开启无线调试。</p>
+              </li>
+            </ol>
           </div>
 
-          <div id="cmd-placeholder-wrap" class="cmd-panel">
-            <pre class="cmd-code" tabindex="0">./sb-bridge</pre>
-            <p class="cmd-note">
-              本页仅发布网页配对：请在 HiSH 终端运行已校验的 <code>sb-bridge</code>，或在下方填入可信 HTTPS 发布源。
-            </p>
-          </div>
+          <!-- Right: Bridge Launch Command -->
+          <div class="fallback-col">
+            <div class="cmd-head">
+              <h3 class="sub-heading">启动本地微桥接</h3>
+              <span id="sha-status" class="status-tag">仅网页配对模式</span>
+            </div>
 
-          <div id="cmd-ready-wrap" class="cmd-panel" hidden>
-            <pre id="bootstrap-cmd" class="cmd-code" tabindex="0"></pre>
-            <div class="cmd-actions">
-              <button id="btn-copy-cmd" class="btn btn-primary btn-sm" type="button">复制命令</button>
-              <span id="copy-feedback" class="copy-feedback" role="status" aria-live="polite"></span>
+            <div id="cmd-placeholder-wrap" class="cmd-panel">
+              <pre class="cmd-code" tabindex="0">./sb-bridge</pre>
+              <p class="cmd-note">
+                本页仅发布网页工作台：请在终端运行已校验的 <code>sb-bridge</code>，或在下方填入可信 HTTPS 发布源。
+              </p>
             </div>
-            <p id="unpinned-sha-warning" class="cmd-warn" hidden>
-              未固定 SHA-256：上方命令仅下载并输出校验值，核对一致后再手动执行。
-            </p>
-            <div id="sha-strip" class="sha-strip">
-              <span class="sha-label">SHA-256</span>
-              <code id="sha-display" class="sha-value">-</code>
-            </div>
-          </div>
 
-          <details class="config-drawer">
-            <summary>自定义 HTTPS 发布源与 SHA-256</summary>
-            <div class="config-grid">
-              <label class="field">
-                <span>HTTPS 发布基础 URL</span>
-                <input
-                  id="input-base-url"
-                  type="url"
-                  inputmode="url"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="https://example.org/releases/latest/download"
-                >
-              </label>
-              <label class="field">
-                <span>SHA-256（64 位十六进制，留空则仅下载不运行）</span>
-                <input
-                  id="input-sha256"
-                  type="text"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="留空或填入 64 位 SHA-256"
-                >
-              </label>
+            <div id="cmd-ready-wrap" class="cmd-panel" hidden>
+              <pre id="bootstrap-cmd" class="cmd-code" tabindex="0"></pre>
+              <div class="cmd-actions">
+                <button id="btn-copy-cmd" class="btn btn-primary btn-sm" type="button">复制命令</button>
+                <span id="copy-feedback" class="copy-feedback" role="status" aria-live="polite"></span>
+              </div>
+              <p id="unpinned-sha-warning" class="cmd-warn" hidden>
+                未固定 SHA-256：上方命令仅下载并输出校验值，核对一致后再手动执行。
+              </p>
+              <div id="sha-strip" class="sha-strip">
+                <span class="sha-label">SHA-256</span>
+                <code id="sha-display" class="sha-value">-</code>
+              </div>
             </div>
-            <p id="config-error" class="inline-error" hidden></p>
-            <div class="config-actions">
-              <button id="btn-apply-config" class="btn btn-secondary btn-sm" type="button">应用</button>
-              <button id="btn-reset-config" class="btn-link" type="button">重置</button>
-            </div>
-          </details>
+
+            <details class="config-drawer">
+              <summary>自定义 HTTPS 发布源与 SHA-256</summary>
+              <div class="config-grid">
+                <label class="field">
+                  <span>HTTPS 发布基础 URL</span>
+                  <input
+                    id="input-base-url"
+                    type="url"
+                    inputmode="url"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="https://example.org/releases/latest/download"
+                  >
+                </label>
+                <label class="field">
+                  <span>SHA-256（64 位十六进制，留空则仅下载不运行）</span>
+                  <input
+                    id="input-sha256"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="留空或填入 64 位 SHA-256"
+                  >
+                </label>
+              </div>
+              <p id="config-error" class="inline-error" hidden></p>
+              <div class="config-actions">
+                <button id="btn-apply-config" class="btn btn-secondary btn-sm" type="button">应用</button>
+                <button id="btn-reset-config" class="btn-link" type="button">重置</button>
+              </div>
+            </details>
+          </div>
         </div>
       </div>
     </section>
@@ -260,8 +301,9 @@
 
   <footer class="container site-footer">
     <p>
-      仅发布网页配对与自签名控制台 · 纯静态零外链 ·
-      <a href="http://127.0.0.1:41761/">打开本机安装台</a> ·
+      纯静态零外链 · 零安装包分发 ·
+      <a href="pineterm://workspace">在松端中打开工作台</a> ·
+      <a href="http://127.0.0.1:41761/">本机工作台</a> ·
       <a href="./app.html?demo=1">离线试玩</a>
     </p>
   </footer>
@@ -297,32 +339,30 @@
     hidden
   >
     <div class="info-popover-head">
-      <h3 id="popover-companion-terminal-title" class="info-popover-title">未来配套开源终端（libghostty-vt）</h3>
+      <h3 id="popover-companion-terminal-title" class="info-popover-title">关于 PineTerm（松端）版本说明</h3>
       <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
     </div>
     <div class="info-popover-body">
-      <p>即将上架华为应用市场的配套终端基于开源 <code>libghostty-vt</code> 内核，内置标准开发预览浏览器与本地回环通道。</p>
-      <p>安装后无需手敲命令行、无需配置 HiSH 虚拟机，点按即可在同一界面完成配对、登录与本地签名。</p>
-      <p>本页面仅提供网页配对与自签名控制台，不随页分发未上架应用二进制。</p>
+      <p><strong>PineTerm（松端）</strong>基于开源 <code>libghostty-vt</code> 内核。<strong>商店纯净版仅提供文档/终端能力，完整单机免电脑签装需配合本地桥接/全功能终端。</strong></p>
+      <p>本页面仅提供网页配对文档与本地工作台入口，不随页分发任何应用安装包二进制。</p>
     </div>
   </div>
 
   <div
-    id="popover-dev-wireless"
+    id="popover-workspace-deeplink"
     class="info-popover"
     role="dialog"
     aria-modal="true"
-    aria-labelledby="popover-dev-wireless-title"
+    aria-labelledby="popover-workspace-deeplink-title"
     hidden
   >
     <div class="info-popover-head">
-      <h3 id="popover-dev-wireless-title" class="info-popover-title">开启开发者模式与无线调试</h3>
+      <h3 id="popover-workspace-deeplink-title" class="info-popover-title">精确深度链接防钓鱼校验</h3>
       <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
     </div>
     <div class="info-popover-body">
-      <p>若未显示「开发者选项」，请先前往 <strong>设置 → 关于本机</strong> 连续点击「软件版本」7 次开启开发者模式。</p>
-      <p>随后在 <strong>设置 → 系统 → 开发者选项 → 无线调试</strong> 打开开关，记下页面显示的 5 位端口号。</p>
-      <p>首次连接时请在系统弹窗点击「信任」，日后可随时在同一页面撤销无线调试授权。</p>
+      <p>本按钮仅唤起无参数的精确深度链接 <code>pineterm://workspace</code>，不携带任意 URL、端口或脚本参数，防止第三方钓鱼页劫持跳转目标。</p>
+      <p>松端收到唤起后会先展示官方来源确认弹层，确认后仅在同源本机工作台内打开操作界面。</p>
     </div>
   </div>
 
@@ -335,13 +375,12 @@
     hidden
   >
     <div class="info-popover-head">
-      <h3 id="popover-why-hish-title" class="info-popover-title">为什么仅在无桥接时使用 HiSH</h3>
+      <h3 id="popover-why-hish-title" class="info-popover-title">为什么仅在无桥接时使用备用方案</h3>
       <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
     </div>
     <div class="info-popover-body">
-      <p>手机浏览器无法直接连接系统无线调试 TCP 端口，首次无桥接时可借助 HiSH 内置 Linux 运行本地微桥接 <code>sb-bridge</code> 作为一次性过渡。</p>
-      <p>当本机已有原生桥接服务监听 <code>127.0.0.1:41761</code> 后，无需再启动或保留 HiSH。</p>
-      <p>本页面仅发布网页配对与本地自签名控制台，不附带未发布应用二进制。</p>
+      <p>手机普通浏览器无法直接连接系统无线调试 TCP 端口；若尚未使用全功能松端或外部本机桥接，可临时借助 HiSH 运行 <code>sb-bridge</code> 作为兜底。</p>
+      <p>当本机已有桥接服务监听 <code>127.0.0.1:41761</code> 后，即可直接访问本机工作台，无需再保留 HiSH。</p>
     </div>
   </div>
 
@@ -358,9 +397,8 @@
       <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
     </div>
     <div class="info-popover-body">
-      <p>端口 <code>41761 → 41761</code> 同时复用为本机配对控制台与华为登录回调地址，无需映射额外端口。</p>
+      <p>端口 <code>41761 → 41761</code> 同时复用为本机工作台与华为登录回调地址，无需映射额外端口。</p>
       <p>请务必开启 HiSH 的 <strong>设置 → 后台运行</strong>（或与浏览器保持分屏/悬浮窗），避免切换登录华为账号时系统冻结后台导致连接中断。</p>
-      <p>配对完成后点击上方「打开本机配对台」直接跳转至同源本机地址。</p>
     </div>
   </div>
 </body>

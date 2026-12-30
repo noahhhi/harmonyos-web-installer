@@ -360,7 +360,7 @@ export async function parseAndVerifyProfile(p7bBytes, {
   expectedBundleName, expectedUdid, expectedLeafCertDer, requiredAcls = [], nowSec = currentSec()
 } = {}) {
   const errors = []
-  const result = { valid: false, payload: null, bundleName: '', deviceIds: [], allowedAcls: [],
+  const result = { valid: false, payload: null, bundleName: '', appIdentifier: '', deviceIds: [], allowedAcls: [],
     notBefore: null, notAfter: null, errors }
   try {
     const raw = bytes(p7bBytes)
@@ -370,13 +370,14 @@ export async function parseAndVerifyProfile(p7bBytes, {
     try { payload = JSON.parse(dec(body)) } catch { throw new Error('Invalid profile JSON') }
     const bundle = payload?.['bundle-info']
     const bundleName = bundle?.['bundle-name']
+    const appIdentifier = typeof bundle?.['app-identifier'] === 'string' ? bundle['app-identifier'].trim() : ''
     const deviceIds = payload?.['debug-info']?.['device-ids']
     const allowedAcls = payload?.acls?.['allowed-acls'] ?? []
     const notBefore = payload?.validity?.['not-before']
     const notAfter = payload?.validity?.['not-after']
     check(typeof bundleName === 'string' && bundleName && stringList(deviceIds) && stringList(allowedAcls) &&
       Number.isSafeInteger(notBefore) && Number.isSafeInteger(notAfter), 'Malformed profile fields')
-    Object.assign(result, { payload, bundleName, deviceIds, allowedAcls, notBefore, notAfter })
+    Object.assign(result, { payload, bundleName, appIdentifier, deviceIds, allowedAcls, notBefore, notAfter })
     if (payload.type !== 'debug') errors.push('Expected debug profile')
     if (expectedBundleName !== undefined && expectedBundleName !== bundleName) errors.push('Bundle name mismatch')
     if (!(notBefore <= nowSec && nowSec < notAfter)) errors.push('Profile expired or not yet valid')
