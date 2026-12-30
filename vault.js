@@ -230,14 +230,44 @@ export async function exportPublicKeySpkiBase64(keyInput, cryptoObj = globalThis
   return bytesToBase64(new Uint8Array(spkiBuf));
 }
 
+// Exact 26-byte ASN.1 DER SubjectPublicKeyInfo prefix for uncompressed ECDSA P-256 (secp256r1)
+const P256_SPKI_PREFIX = new Uint8Array([
+  0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86,
+  0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
+  0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
+  0x42, 0x00,
+]);
+
+/**
+ * Extracts HarmonyOS BMS's raw 65-byte uncompressed P-256 EC point (`0x04 || X || Y`) as Base64
+ * from a 91-byte P-256 SPKI DER Base64 string. Verified empirically against HarmonyOS 7.0 `bm dump`
+ * (`appId = "<bundleName>_<Base64(65B raw EC point)>"`). Returns '' for non-P256 inputs.
+ */
+export function extractP256RawPublicKeyBase64(spkiBase64) {
+  const clean = String(spkiBase64 || '').trim();
+  if (!clean) return '';
+  try {
+    const raw = base64ToBytes(clean);
+    if (raw.length !== 91 || raw[26] !== 0x04) return '';
+    for (let i = 0; i < P256_SPKI_PREFIX.length; i++) {
+      if (raw[i] !== P256_SPKI_PREFIX[i]) return '';
+    }
+    return bytesToBase64(raw.subarray(26));
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Computes HarmonyOS BMS `appId` from bundleName and Base64-encoded SPKI public key.
+ * On HarmonyOS NEXT 5/6/7, BMS uses `<bundleName>_<Base64(65B raw uncompressed P-256 EC point)>`.
  */
 export function computeExpectedAppId(bundleName, spkiBase64) {
   const cleanBundle = String(bundleName || '').trim();
   const cleanSpki = String(spkiBase64 || '').trim();
   if (!cleanBundle || !cleanSpki) return '';
-  return `${cleanBundle}_${cleanSpki}`;
+  const rawEcB64 = extractP256RawPublicKeyBase64(cleanSpki);
+  return `${cleanBundle}_${rawEcB64 || cleanSpki}`;
 }
 
 /**
@@ -253,6 +283,7 @@ export function checkBundleSignatureMatch({
   const cleanBundle = String(bundleName || bundleInfo?.bundleName || '').trim();
   const cleanSpki = String(localSpkiBase64 || '').trim();
   const expectedAppId = computeExpectedAppId(cleanBundle, cleanSpki);
+  const fullSpkiAppId = cleanBundle && cleanSpki ? `${cleanBundle}_${cleanSpki}` : '';
   const installedAppId = String(bundleInfo?.appId || '').trim();
   const installedAppIdentifier = String(bundleInfo?.appIdentifier || '').trim();
   const cleanKnownAppId = String(knownAppIdentifier || '').trim();
@@ -273,7 +304,11 @@ export function checkBundleSignatureMatch({
   const appIdentifierMatch = Boolean(
     cleanKnownAppId && installedAppIdentifier && cleanKnownAppId === installedAppIdentifier
   );
-  const appIdMatch = Boolean(expectedAppId && installedAppId && expectedAppId === installedAppId);
+  const appIdMatch = Boolean(
+    installedAppId &&
+      ((expectedAppId && installedAppId === expectedAppId) ||
+        (fullSpkiAppId && installedAppId === fullSpkiAppId))
+  );
 
   if (appIdMatch || appIdentifierMatch) {
     return {
