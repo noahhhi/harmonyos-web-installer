@@ -259,15 +259,15 @@ export function extractP256RawPublicKeyBase64(spkiBase64) {
 }
 
 /**
- * Computes HarmonyOS BMS `appId` from bundleName and Base64-encoded SPKI public key.
+ * Computes HarmonyOS BMS `appId` from bundleName and Base64-encoded P-256 SPKI public key.
  * On HarmonyOS NEXT 5/6/7, BMS uses `<bundleName>_<Base64(65B raw uncompressed P-256 EC point)>`.
+ * Returns '' if spkiBase64 is not a valid 91-byte uncompressed P-256 SPKI DER payload.
  */
 export function computeExpectedAppId(bundleName, spkiBase64) {
   const cleanBundle = String(bundleName || '').trim();
-  const cleanSpki = String(spkiBase64 || '').trim();
-  if (!cleanBundle || !cleanSpki) return '';
-  const rawEcB64 = extractP256RawPublicKeyBase64(cleanSpki);
-  return `${cleanBundle}_${rawEcB64 || cleanSpki}`;
+  const rawEcB64 = extractP256RawPublicKeyBase64(spkiBase64);
+  if (!cleanBundle || !rawEcB64) return '';
+  return `${cleanBundle}_${rawEcB64}`;
 }
 
 /**
@@ -282,8 +282,9 @@ export function checkBundleSignatureMatch({
 } = {}) {
   const cleanBundle = String(bundleName || bundleInfo?.bundleName || '').trim();
   const cleanSpki = String(localSpkiBase64 || '').trim();
-  const expectedAppId = computeExpectedAppId(cleanBundle, cleanSpki);
-  const fullSpkiAppId = cleanBundle && cleanSpki ? `${cleanBundle}_${cleanSpki}` : '';
+  const rawEcB64 = extractP256RawPublicKeyBase64(cleanSpki);
+  const expectedAppId = cleanBundle && rawEcB64 ? `${cleanBundle}_${rawEcB64}` : '';
+  const fullSpkiAppId = cleanBundle && rawEcB64 ? `${cleanBundle}_${cleanSpki}` : '';
   const installedAppId = String(bundleInfo?.appId || '').trim();
   const installedAppIdentifier = String(bundleInfo?.appIdentifier || '').trim();
   const cleanKnownAppId = String(knownAppIdentifier || '').trim();
@@ -298,6 +299,19 @@ export function checkBundleSignatureMatch({
       expectedAppId,
       installedAppId: '',
       installedAppIdentifier: '',
+    };
+  }
+
+  if (cleanSpki && !rawEcB64) {
+    return {
+      status: 'key_missing',
+      willMatch: false,
+      matchedBy: '',
+      code: 'SIGNING_KEY_MISSING',
+      bmsCode: 9568332,
+      expectedAppId: '',
+      installedAppId,
+      installedAppIdentifier,
     };
   }
 
