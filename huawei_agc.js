@@ -505,6 +505,57 @@ export function validateRelayUrl(rawUrl, kind, { expectedRegion = '' } = {}) {
 }
 
 /**
+ * Quotes unquoted integer literals with >= 16 digits outside JSON strings before
+ * JSON.parse so 64-bit Huawei IDs (e.g. 9007199254740993) never lose IEEE-754 precision.
+ */
+function parseJsonPreservingBigIntIds(rawText) {
+  const s = String(rawText ?? '');
+  let out = '';
+  let i = 0;
+  let inStr = false;
+  let escaped = false;
+  const len = s.length;
+  while (i < len) {
+    const ch = s[i];
+    if (inStr) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === '-' || (ch >= '0' && ch <= '9')) {
+      const start = i;
+      if (ch === '-') i++;
+      const digitsStart = i;
+      while (i < len && s[i] >= '0' && s[i] <= '9') i++;
+      const digitCount = i - digitsStart;
+      const isFloat = i < len && (s[i] === '.' || s[i] === 'e' || s[i] === 'E');
+      if (!isFloat && digitCount >= 16) {
+        out += `"${s.slice(start, i)}"`;
+      } else {
+        out += s.slice(start, i);
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return JSON.parse(out);
+}
+
+/**
  * Decodes the unverified middle JSON claims segment of a strict 3-segment JWT.
  */
 export function decodeJwtClaims(jwtToken) {
@@ -514,7 +565,7 @@ export function decodeJwtClaims(jwtToken) {
     throw new Error('invalid 3-segment jwt format');
   }
   const payloadBytes = base64ToBytes(parts[1], { urlSafe: true });
-  const parsed = JSON.parse(bytesToUtf8(payloadBytes));
+  const parsed = parseJsonPreservingBigIntIds(bytesToUtf8(payloadBytes));
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('invalid jwt payload');
   }
@@ -825,7 +876,7 @@ function parseAgcEnvelope(rawBytes) {
   const text = bytesToUtf8(rawBytes);
   let obj;
   try {
-    obj = JSON.parse(text);
+    obj = parseJsonPreservingBigIntIds(text);
   } catch {
     return { ok: false, obj: null, hasCode: false, code: 0 };
   }
@@ -898,12 +949,22 @@ function toCertCandidate(item, nowMs) {
     }
   }
   const notBefore = resolveCertNotBeforeMs(item);
+  const statusExpired = flexIdToString(item?.status).trim().toLowerCase() === 'expired';
+  const flagSaysExpired = item?.expired === true || statusExpired;
+  const flagSaysNotExpired = item?.expired === false;
   let expired = null;
+  let metadataConflict = false;
   if (notAfter !== null) {
-    expired = notAfter <= nowMs || item?.expired === true;
+    const timeExpired = notAfter <= nowMs;
+    if ((!timeExpired && flagSaysExpired) || (timeExpired && flagSaysNotExpired)) {
+      metadataConflict = true;
+      expired = false;
+    } else {
+      expired = timeExpired;
+    }
   } else if (typeof item?.expired === 'boolean') {
     expired = item.expired;
-  } else if (flexIdToString(item?.status).trim().toLowerCase() === 'expired') {
+  } else if (statusExpired) {
     expired = true;
   }
   const cand = {
@@ -912,6 +973,7 @@ function toCertCandidate(item, nowMs) {
     certObjectId: typeof item?.certObjectId === 'string' ? item.certObjectId.trim() : '',
     notAfter,
     expired,
+    metadataConflict,
   };
   if (notBefore !== null) {
     cand.notBefore = notBefore;
@@ -1384,7 +1446,7 @@ export function createHuaweiAgcClient({
 
     let parsed;
     try {
-      parsed = JSON.parse(bytesToUtf8(resp.body));
+      parsed = parseJsonPreservingBigIntIds(bytesToUtf8(resp.body));
     } catch {
       throw new HuaweiApiError(502, 'JWT_CHECK_FAILED', '无法解析华为令牌响应。');
     }
@@ -1607,7 +1669,7 @@ export function createHuaweiAgcClient({
     }
   }
 
-  async function listCerts(auth, teamId, opts) {
+  async function listCertSnapshot(auth, teamId, opts) {
     const raw = await doAgcRequest('GET', PATH_CERT_LIST, auth, { ...opts, teamId });
     const env = parseAgcEnvelope(raw);
     if (!env.ok) {
@@ -1617,12 +1679,21 @@ export function createHuaweiAgcClient({
       throw new HuaweiApiError(502, 'CERT_LIST_FAILED', `查询调试证书列表失败 (业务错误码 ${env.code})。`);
     }
     if (env.obj.certList === undefined || env.obj.certList === null) {
-      return [];
+      return { certs: [], complete: false };
     }
     if (!Array.isArray(env.obj.certList)) {
       throw new HuaweiApiError(502, 'CERT_LIST_FAILED', '无法解析调试证书列表。');
     }
-    return env.obj.certList;
+    const complete = env.obj.certList.every((item) => {
+      const id = flexIdToString(item?.id).trim();
+      return id !== '' && isValidAgcIdentifier(id);
+    });
+    return { certs: env.obj.certList, complete };
+  }
+
+  async function listCerts(auth, teamId, opts) {
+    const snap = await listCertSnapshot(auth, teamId, opts);
+    return snap.certs;
   }
 
   async function addCertificate(auth, teamId, csrPem, certName, opts) {
@@ -1968,14 +2039,7 @@ export function createHuaweiAgcClient({
     }
 
     const cbSiteId = String(params.siteId ?? '').trim();
-    let region;
-    if (cbSiteId !== '') {
-      region = regionFromSiteId(cbSiteId);
-    } else if (entry?.region) {
-      region = entry.region;
-    } else {
-      region = 'CN';
-    }
+    const region = resolveRegion(entry?.region || '', cbSiteId);
     const effectiveSite = region === 'GLOBAL' ? 'global' : 'cn';
 
     const jwtToken = await exchangeTempToken(tempToken, effectiveSite, cbSiteId, region, {
@@ -2104,7 +2168,8 @@ export function createHuaweiAgcClient({
     }
 
     // 2. Cert list + reuse OR cert/add with strict ownership-proven rollback
-    const certs = await listCerts(auth, teamId, callOpts);
+    const preCertSnap = await listCertSnapshot(auth, teamId, callOpts);
+    const certs = preCertSnap.certs;
     const preExistingIds = new Set();
     for (const item of certs) {
       const id = flexIdToString(item?.id).trim();
@@ -2128,7 +2193,7 @@ export function createHuaweiAgcClient({
     }
 
     const rollbackCreatedCert = async () => {
-      if (!createdCertId || preExistingIds.has(createdCertId)) return;
+      if (!preCertSnap.complete || !createdCertId || preExistingIds.has(createdCertId)) return;
       try {
         await deleteCertRaw(auth, teamId, createdCertId, {
           timeoutMs: ROLLBACK_TIMEOUT_MS,
@@ -2187,8 +2252,8 @@ export function createHuaweiAgcClient({
       const addId = added.certId;
       const addObjId = added.certObjectId;
 
-      // Claim ownership for rollback ONLY when addId is strictly NOT in preExistingIds.
-      if (addId && !preExistingIds.has(addId)) {
+      // Claim ownership for rollback ONLY when preCertSnap is complete AND addId is strictly NOT in preExistingIds.
+      if (preCertSnap.complete && addId && !preExistingIds.has(addId)) {
         createdCertId = addId;
       }
 
@@ -2237,7 +2302,9 @@ export function createHuaweiAgcClient({
             }
           }
           if (matchCount === 1) {
-            createdCertId = matchedId;
+            if (preCertSnap.complete) {
+              createdCertId = matchedId;
+            }
             if (matchedObjId) {
               certId = matchedId;
               certObjectId = matchedObjId;
@@ -2395,6 +2462,16 @@ export function createHuaweiAgcClient({
 
     const nowMs = nowFn();
     const cand = toCertCandidate(matchedCert, nowMs);
+    if (cand.metadataConflict) {
+      const details = { certId, conflict: true };
+      if (cand.notAfter !== null) details.notAfter = cand.notAfter;
+      throw new HuaweiApiError(
+        409,
+        'CERT_NOT_EXPIRED',
+        '目标调试证书的过期标识与实际有效期冲突，出于防误删保护已拒绝删除。',
+        details
+      );
+    }
     const liveNotBefore = resolveCertNotBeforeMs(matchedCert);
     let effectiveNotBefore = liveNotBefore;
     if (effectiveNotBefore === null) {
@@ -2407,9 +2484,12 @@ export function createHuaweiAgcClient({
       notBefore: effectiveNotBefore,
       notAfter: cand.notAfter,
     });
-    const isExpired = cand.expired === true;
+    const isExpired = !cand.metadataConflict && cand.expired === true;
     const isNearExpiry =
-      cand.notAfter !== null && nearExpiryWindowMs > 0 && cand.notAfter <= nowMs + nearExpiryWindowMs;
+      !cand.metadataConflict &&
+      cand.notAfter !== null &&
+      nearExpiryWindowMs > 0 &&
+      cand.notAfter <= nowMs + nearExpiryWindowMs;
     if (!isExpired && !(req.allowNearExpiryReissue === true && isNearExpiry)) {
       const details = { certId };
       if (cand.notAfter !== null) details.notAfter = cand.notAfter;

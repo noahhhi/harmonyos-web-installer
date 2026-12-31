@@ -28,7 +28,11 @@ import {
 } from './vault.js';
 import { normalizeHapInspection, normalizeSignResult } from './signer_loader.js';
 import { createHdcClientManager, createHttpTcpClient } from './hdc_protocol.js';
-import { createGenericHttpAndCallbackAdapters, createHuaweiAgcClient } from './huawei_agc.js';
+import {
+  computeCertNearExpiryWindowMs,
+  createGenericHttpAndCallbackAdapters,
+  createHuaweiAgcClient,
+} from './huawei_agc.js';
 
 export { normalizeAuthRegion };
 
@@ -639,6 +643,22 @@ export function verifyOwnedCertDeletionCandidate({
   const localNotAfterMs = normalizeEpochMs(matchedLocal.notAfter);
   const effectiveNotAfterMs = candNotAfterMs ?? localNotAfterMs;
 
+  const candNotBeforeMs = normalizeEpochMs(candidate.notBefore);
+  const localNotBeforeMs = normalizeEpochMs(matchedLocal.notBefore);
+  const effectiveNotBeforeMs =
+    candNotBeforeMs !== null && effectiveNotAfterMs !== null && candNotBeforeMs < effectiveNotAfterMs
+      ? candNotBeforeMs
+      : localNotBeforeMs !== null && effectiveNotAfterMs !== null && localNotBeforeMs < effectiveNotAfterMs
+        ? localNotBeforeMs
+        : null;
+
+  if (
+    (candidate.expired === true && candNotAfterMs !== null && candNotAfterMs > nowMs) ||
+    (candidate.expired === false && candNotAfterMs !== null && candNotAfterMs <= nowMs)
+  ) {
+    return { allowed: false, reason: 'conflicting_expiry' };
+  }
+
   const explicitlyNotExpired =
     candidate.expired === false || (candNotAfterMs !== null && candNotAfterMs > nowMs);
   const expiredByCandidate =
@@ -646,11 +666,19 @@ export function verifyOwnedCertDeletionCandidate({
   const expiredByLocal = localNotAfterMs !== null && localNotAfterMs <= nowMs;
   const isExpired = !explicitlyNotExpired && (expiredByCandidate || expiredByLocal);
 
+  const dynamicNearExpiryWindowMs =
+    effectiveNotAfterMs !== null
+      ? computeCertNearExpiryWindowMs({
+          notBefore: effectiveNotBeforeMs,
+          notAfter: effectiveNotAfterMs,
+        })
+      : CERT_NEAR_EXPIRY_WINDOW_MS;
+
   const isNearExpiry =
     !isExpired &&
     effectiveNotAfterMs !== null &&
     effectiveNotAfterMs > nowMs &&
-    effectiveNotAfterMs <= nowMs + CERT_NEAR_EXPIRY_WINDOW_MS;
+    effectiveNotAfterMs <= nowMs + dynamicNearExpiryWindowMs;
 
   if (!isExpired && !(allowNearExpiry && isNearExpiry)) {
     return { allowed: false, reason: 'not_expired' };
@@ -667,6 +695,7 @@ export function verifyOwnedCertDeletionCandidate({
     certObjectId: expectedCertObjectId,
     expectedCertObjectId,
     notAfter: effectiveNotAfterMs,
+    certNotBefore: effectiveNotBeforeMs,
     expired: isExpired,
     nearExpiry: isNearExpiry,
     allowNearExpiryReissue: !isExpired && isNearExpiry,
@@ -1110,7 +1139,12 @@ export function createLiveTransport({
     },
     webBootOk: (sessionToken) =>
       requestJson('/api/web/boot-ok', { method: 'POST', sessionToken, body: {} }),
-    pairRequest: () => requestJson('/api/pair/request', { method: 'POST', body: {} }),
+    pairRequest: (sessionToken = '') =>
+      requestJson('/api/pair/request', {
+        method: 'POST',
+        sessionToken: sessionToken || activeSessionToken,
+        body: {},
+      }),
     async pairPoll(requestId) {
       const data = await requestJson(`/api/pair/poll?requestId=${encodeURIComponent(requestId)}`);
       if (data?.status === 'approved' && typeof data.sessionToken === 'string' && data.sessionToken) {
@@ -2254,7 +2288,7 @@ export class InstallerController {
     this.clearNotice();
     this._emit();
     try {
-      const res = await this.transport.pairRequest();
+      const res = await this.transport.pairRequest(this._sessionToken);
       this.state.pair = {
         status: 'pending',
         requestId: res.requestId,
@@ -2264,6 +2298,7 @@ export class InstallerController {
       this._emit();
       return res;
     } catch (err) {
+      this._syncHdcOfflineIfLost(err);
       const msg = err instanceof Error ? err.message : String(err);
       this.state.pair = { status: 'error', requestId: '', code: '', error: msg };
       this._emit();
@@ -2276,9 +2311,29 @@ export class InstallerController {
     if (!reqId) return { status: 'idle' };
     const res = await this.transport.pairPoll(reqId);
     if (res.status === 'approved' && res.sessionToken) {
+      const rotated = Boolean(this._sessionToken && this._sessionToken !== res.sessionToken);
       this._sessionToken = res.sessionToken;
       this.state.pair.status = 'approved';
       this.state.pair.error = '';
+      if (rotated) {
+        this._bumpAuthOpEpoch('repair');
+        this.state.hdc = {
+          status: 'idle',
+          connectId: '',
+          challengeBase64: '',
+          device: null,
+          error: '',
+        };
+        if (this.state.auth.status === 'pending') {
+          this.state.auth = {
+            ...this.state.auth,
+            status: 'idle',
+            stateId: '',
+            loginUrl: '',
+            error: '',
+          };
+        }
+      }
       this.state.activeStep = 'hdc';
       this._emit();
       const caps = Array.isArray(this.state.health?.capabilities)
@@ -2340,6 +2395,7 @@ export class InstallerController {
       this.state.hdc.connectId = res.connectId || '';
       return await this._handleHdcTransition(res);
     } catch (err) {
+      this._syncHdcOfflineIfLost(err);
       const msg = err instanceof Error ? err.message : String(err);
       this.state.hdc.status = 'error';
       this.state.hdc.error = msg;
@@ -2356,6 +2412,7 @@ export class InstallerController {
       const res = await this.transport.hdcPoll(this._sessionToken, this.state.hdc.connectId);
       return await this._handleHdcTransition(res);
     } catch (err) {
+      this._syncHdcOfflineIfLost(err);
       const msg = err instanceof Error ? err.message : String(err);
       this.state.hdc.status = 'error';
       this.state.hdc.error = msg;
@@ -3421,6 +3478,7 @@ export class InstallerController {
           teamId: v.teamId,
           certId: v.certId,
           expectedCertObjectId: v.expectedCertObjectId,
+          ...(v.certNotBefore ? { certNotBefore: v.certNotBefore } : {}),
           ...(v.allowNearExpiryReissue ? { allowNearExpiryReissue: true } : {}),
         });
 
@@ -3561,6 +3619,25 @@ export class InstallerController {
    * `installed.appId` against `<bundleName>_<Base64(SPKI)>` (plus `appIdentifier` if known)
    * using ONLY `getExistingSigningKeyPair()` (NEVER auto-generates a new keypair).
    */
+  _syncHdcOfflineIfLost(err) {
+    const code = String(err?.code || err?.data?.code || '').trim().toUpperCase();
+    const lost =
+      code === 'NOT_CONNECTED' ||
+      code === 'HDC_OFFLINE' ||
+      code === 'TCP_EOF' ||
+      code === 'TCP_NOT_FOUND' ||
+      code === 'TCP_IO_ERROR';
+    if (lost && this.state.hdc.status === 'connected') {
+      this.state.hdc = {
+        ...this.state.hdc,
+        status: 'error',
+        error: '无线调试连接已超时或断开，请回到第 2 步重新连接。',
+      };
+      this._emit();
+    }
+    return lost;
+  }
+
   async checkBundleSignaturePreflight(bundleName, { knownAppIdentifier = '', signal = undefined } = {}) {
     const cleanBundle = String(bundleName || '').trim();
     if (!cleanBundle) {
@@ -3576,10 +3653,14 @@ export class InstallerController {
           if (err?.name === 'AbortError' || signal?.aborted) {
             throw err;
           }
+          this._syncHdcOfflineIfLost(err);
           if (err && err.status === 404 && typeof this.transport.hdcCheckBundle === 'function') {
             bundleInfo = await this.transport
               .hdcCheckBundle(this._sessionToken, cleanBundle, { signal })
-              .catch(() => null);
+              .catch((e2) => {
+                this._syncHdcOfflineIfLost(e2);
+                return null;
+              });
           } else {
             const formatted = formatApiError(
               err?.code || err?.data?.code || 'BUNDLE_INFO_FAILED',
@@ -4904,6 +4985,7 @@ export class InstallerController {
               teamId: verdict.teamId,
               certId: verdict.certId,
               expectedCertObjectId: verdict.expectedCertObjectId,
+              ...(verdict.certNotBefore ? { certNotBefore: verdict.certNotBefore } : {}),
               ...(verdict.allowNearExpiryReissue ? { allowNearExpiryReissue: true } : {}),
             },
             { signal }
@@ -5254,6 +5336,7 @@ export class InstallerController {
         abortedErr.aborted = true;
         throw abortedErr;
       }
+      this._syncHdcOfflineIfLost(err);
       const rawCode = String(err?.code || err?.data?.code || '');
       const formatted = formatApiError(
         rawCode,
@@ -5310,6 +5393,7 @@ export class InstallerController {
       this._emit();
       return res;
     } catch (err) {
+      this._syncHdcOfflineIfLost(err);
       const msg = err instanceof Error ? err.message : String(err);
       this.state.install.status = 'installed';
       this.state.install.error = msg;
@@ -5822,6 +5906,7 @@ export class InstallerController {
             teamId: verdict.teamId,
             certId: verdict.certId,
             expectedCertObjectId: verdict.expectedCertObjectId,
+            ...(verdict.certNotBefore ? { certNotBefore: verdict.certNotBefore } : {}),
             ...(verdict.allowNearExpiryReissue ? { allowNearExpiryReissue: true } : {}),
           },
           { signal }

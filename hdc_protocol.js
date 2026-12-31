@@ -712,16 +712,25 @@ function createSession(wire, cryptoObj, launchPollMs) {
       }
       let pid = 0;
       for (let i = 0; i < 6; i++) {
-        if (i > 0) { try { await sleepSig(launchPollMs, sig); } catch { break; } }
+        if (sig?.aborted) throw abortErr();
+        if (i > 0) {
+          await sleepSig(launchPollMs, sig);
+        }
         try {
           const tok = (await exec(`pidof ${bundleName}`, 4000, sig)).trim().split(/\s+/).find((x) => DIGITS_RE.test(x) && Number(x) > 0);
           if (tok) pid = Number(tok);
-        } catch (e) { if (broken || isAbort(e)) break; }
+        } catch (e) {
+          if (isAbort(e) || sig?.aborted) throw isAbort(e) ? e : abortErr();
+          if (broken) break;
+        }
         if (pid > 0) {
           try {
             const st = await exec('aa dump -l', 6000, sig);
             if (st.includes(`${bundleName}:`) || st.includes(ab)) return { ok: true, running: true, pid };
-          } catch (e) { if (broken || isAbort(e)) break; }
+          } catch (e) {
+            if (isAbort(e) || sig?.aborted) throw isAbort(e) ? e : abortErr();
+            if (broken) break;
+          }
           if (i >= 1) return { ok: true, running: true, pid };
         }
       }
