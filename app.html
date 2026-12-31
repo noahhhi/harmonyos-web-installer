@@ -78,6 +78,32 @@
     </div>
   </div>
 
+  <!-- Explicit Backup Confirmation for Newly Created / Generated Passphrase -->
+  <section
+    id="passphrase-backup-card"
+    class="container notice-wrap"
+    aria-labelledby="passphrase-backup-title"
+    hidden
+  >
+    <div class="inline-callout is-warn">
+      <strong id="passphrase-backup-title">请妥善保存本次新建的本地口令</strong>
+      <p id="passphrase-backup-desc" class="verify-callout-text">
+        本地口令用于保护同源 P-256 签名私钥；若丢失口令，14 天到期后将无法解封同源密钥原位续签。
+      </p>
+      <div class="btn-row btn-row-tight">
+        <code id="passphrase-backup-value" class="mono">••••••••••••••••</code>
+        <button id="btn-passphrase-backup-toggle" class="btn btn-secondary btn-sm" type="button">显示口令</button>
+        <button id="btn-passphrase-backup-copy" class="btn btn-secondary btn-sm" type="button">复制口令</button>
+        <span id="passphrase-backup-copy-status" class="status-text" aria-live="polite"></span>
+      </div>
+      <div class="btn-row btn-row-tight">
+        <button id="btn-passphrase-backup-confirm" class="btn btn-primary btn-sm" type="button">
+          我已妥善保存，关闭并清除显示
+        </button>
+      </div>
+    </div>
+  </section>
+
   <!-- ShellBroker 到期打不开急救预案卡片 -->
   <section
     id="shellbroker-rescue-card"

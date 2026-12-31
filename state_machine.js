@@ -5433,7 +5433,7 @@ export class InstallerController {
 
       // P0-4: Inspect snapshotted hapFile and strictly reject if bundleName !== targetBundleName!
       if (!snapshottedHapFile || !snapshottedInitialHap) {
-        const err = new Error('请先选择 ShellBroker 未签名 .hap 安装包以执行原位复活。');
+        const err = new Error('请先选择 ShellBroker .hap 安装包（未签名或已签名均可）以执行原位复活。');
         err.code = 'HAP_REQUIRED';
         this.state.rescue.error = err.message;
         this.state.rescue.errorCode = 'HAP_REQUIRED';

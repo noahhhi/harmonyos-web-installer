@@ -24,10 +24,41 @@ const POLL_MS = 700;
 
 export const VAULT_CREDENTIAL_ID = 'PineTerm-Local-Vault';
 export const VAULT_CREDENTIAL_NAME = 'PineTerm 本地签名保险箱';
+export const PASSPHRASE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 export const PASSPHRASE_LABEL_CREATE = '本地口令（建议 8 位以上字母或数字，支持系统密码保险箱记住）';
 export const PASSPHRASE_PLACEHOLDER_CREATE = '设置本地口令（建议 8 位以上，不强制）';
 export const PASSPHRASE_PLACEHOLDER_UNLOCK = '输入已保存的本地口令（可自动填充）';
 export const HAP_RESIGN_BADGE_TEXT = '已签名安装包 · 将自动剥离旧签名并重新签发';
+
+/**
+ * Generates an unbiased random strong passphrase via WebCrypto CSPRNG with rejection sampling.
+ * Eliminates modulo bias across the 57-character alphabet (limit = floor(256 / 57) * 57 = 228).
+ */
+export function generateStrongPassphrase(
+  length = 16,
+  {
+    getRandomValues = (buf) => crypto.getRandomValues(buf),
+    alphabet = PASSPHRASE_ALPHABET,
+  } = {}
+) {
+  const targetLen = Math.max(1, Math.floor(Number(length) || 16));
+  const alphaLen = alphabet.length;
+  if (alphaLen < 2 || alphaLen > 256) {
+    throw new Error('Invalid passphrase alphabet length');
+  }
+  const maxUnbiased = Math.floor(256 / alphaLen) * alphaLen;
+  const buf = new Uint8Array(Math.max(targetLen * 2, 32));
+  let out = '';
+  while (out.length < targetLen) {
+    getRandomValues(buf);
+    for (let i = 0; i < buf.length && out.length < targetLen; i++) {
+      if (buf[i] < maxUnbiased) {
+        out += alphabet[buf[i] % alphaLen];
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * Progressively stores the local vault passphrase into the browser/OS password manager
@@ -954,6 +985,17 @@ async function bootstrapApp() {
     installVaultPassphrase: byId('install-vault-passphrase'),
     installVaultPassphraseHint: byId('install-vault-passphrase-hint'),
     btnInstallUnlockVault: byId('btn-install-unlock-vault'),
+    btnInstallGenPassphrase: byId('btn-install-gen-passphrase'),
+    btnAuthGenPassphrase: byId('btn-auth-gen-passphrase'),
+    btnVaultGenPassphrase: byId('btn-vault-gen-passphrase'),
+    passphraseBackupCard: byId('passphrase-backup-card'),
+    passphraseBackupTitle: byId('passphrase-backup-title'),
+    passphraseBackupDesc: byId('passphrase-backup-desc'),
+    passphraseBackupValue: byId('passphrase-backup-value'),
+    btnPassphraseBackupToggle: byId('btn-passphrase-backup-toggle'),
+    btnPassphraseBackupCopy: byId('btn-passphrase-backup-copy'),
+    passphraseBackupCopyStatus: byId('passphrase-backup-copy-status'),
+    btnPassphraseBackupConfirm: byId('btn-passphrase-backup-confirm'),
     installVaultError: byId('install-vault-error'),
     signProgressWrap: byId('sign-progress-wrap'),
     signProgressPhase: byId('sign-progress-phase'),
@@ -1147,6 +1189,9 @@ async function bootstrapApp() {
         dom.btnVaultUnlock.hidden = pState === 'unlocked';
         dom.btnVaultUnlock.textContent = pState === 'locked' ? '解锁保险库' : '启用口令持久化';
       }
+      if (dom.btnVaultGenPassphrase) {
+        dom.btnVaultGenPassphrase.hidden = pState !== 'session-only';
+      }
       if (dom.btnVaultLock) {
         dom.btnVaultLock.hidden = pState !== 'unlocked';
       }
@@ -1202,7 +1247,7 @@ async function bootstrapApp() {
           } else if (rescue.status === 'matched') {
             dom.rescueStatusDesc.textContent = snap.install.hap
               ? '请勿卸载！同源 P-256 签名私钥与已装应用匹配，使用同源密钥原位覆盖安装可保留应用数据与授权。'
-              : '同源 P-256 签名私钥已匹配！请选择 ShellBroker 未签名 .hap 后点击「同源密钥已匹配 · 一键原地复活」。';
+              : '同源 P-256 签名私钥已匹配！请选择 ShellBroker .hap 安装包（未签名或已签名均可）后点击「同源密钥已匹配 · 一键原地复活」。';
           } else if (rescue.status === 'not_installed') {
             dom.rescueStatusDesc.textContent =
               '当前设备未安装目标 ShellBroker 应用，无需原地急救，请直接使用第 4 步首次安装。';
@@ -1516,6 +1561,9 @@ async function bootstrapApp() {
       const vaultUnlocked = pState === 'unlocked';
       dom.authPassphraseWrap.hidden = !wantPersist || vaultUnlocked;
       syncPassphraseInputAutocomplete(dom.authSavePassphrase, { locked: pState === 'locked' });
+      if (dom.btnAuthGenPassphrase) {
+        dom.btnAuthGenPassphrase.hidden = pState !== 'session-only';
+      }
       renderPassphraseStrengthHint(
         dom.authSavePassphraseHint,
         dom.authSavePassphrase?.value || '',
@@ -1750,6 +1798,9 @@ async function bootstrapApp() {
           if (dom.btnInstallUnlockVault) {
             dom.btnInstallUnlockVault.textContent = isLocked ? '解锁保险库' : '创建并解锁保险库';
           }
+          if (dom.btnInstallGenPassphrase) {
+            dom.btnInstallGenPassphrase.hidden = pState !== 'session-only';
+          }
         }
       }
 
@@ -1865,7 +1916,116 @@ async function bootstrapApp() {
     return authPollManager.startAuthPolling(explicitStateId, { reauth });
   }
 
+  // Explicit backup confirmation state for newly created / generated vault passphrases (P1 #1)
+  const generatedPassphraseMap = new WeakMap();
+  let backupPassphrasePlain = '';
+  let backupPassphraseRevealed = false;
+
+  function clearPassphraseBackupCard() {
+    backupPassphrasePlain = '';
+    backupPassphraseRevealed = false;
+    if (dom.passphraseBackupValue) {
+      dom.passphraseBackupValue.textContent = '••••••••••••••••';
+    }
+    if (dom.btnPassphraseBackupToggle) {
+      dom.btnPassphraseBackupToggle.textContent = '显示口令';
+    }
+    if (dom.passphraseBackupCopyStatus) {
+      dom.passphraseBackupCopyStatus.textContent = '';
+    }
+    if (dom.passphraseBackupCard) {
+      dom.passphraseBackupCard.hidden = true;
+    }
+  }
+
+  function showPassphraseBackupCard(passphrase, { generated = false, stored = false } = {}) {
+    if (!passphrase || !dom.passphraseBackupCard) return;
+    backupPassphrasePlain = String(passphrase);
+    backupPassphraseRevealed = Boolean(generated);
+    if (dom.passphraseBackupTitle) {
+      dom.passphraseBackupTitle.textContent = stored
+        ? '已新建本地口令（请确认密码管理器已记住）'
+        : '请立即复制备份本次新建的本地口令';
+    }
+    if (dom.passphraseBackupDesc) {
+      dom.passphraseBackupDesc.textContent = stored
+        ? '已请求系统/浏览器密码保险箱保存此口令；为防环境未接管保存，仍建议先核对或复制备份后再关闭此提示。'
+        : '当前浏览器环境未自动接管密码保存。请立即复制或手动记下此口令，否则下次锁定后将无法解封同源 P-256 签名私钥！';
+    }
+    if (dom.passphraseBackupValue) {
+      dom.passphraseBackupValue.textContent = backupPassphraseRevealed
+        ? backupPassphrasePlain
+        : '••••••••••••••••';
+    }
+    if (dom.btnPassphraseBackupToggle) {
+      dom.btnPassphraseBackupToggle.textContent = backupPassphraseRevealed ? '隐藏口令' : '显示口令';
+    }
+    if (dom.passphraseBackupCopyStatus) {
+      dom.passphraseBackupCopyStatus.textContent = '';
+    }
+    dom.passphraseBackupCard.hidden = false;
+    if (typeof dom.passphraseBackupCard.scrollIntoView === 'function') {
+      dom.passphraseBackupCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  dom.btnPassphraseBackupToggle?.addEventListener('click', () => {
+    if (!backupPassphrasePlain || !dom.passphraseBackupValue) return;
+    backupPassphraseRevealed = !backupPassphraseRevealed;
+    dom.passphraseBackupValue.textContent = backupPassphraseRevealed
+      ? backupPassphrasePlain
+      : '••••••••••••••••';
+    if (dom.btnPassphraseBackupToggle) {
+      dom.btnPassphraseBackupToggle.textContent = backupPassphraseRevealed ? '隐藏口令' : '显示口令';
+    }
+  });
+
+  dom.btnPassphraseBackupCopy?.addEventListener('click', async () => {
+    if (!backupPassphrasePlain) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(backupPassphrasePlain);
+        if (dom.passphraseBackupCopyStatus) {
+          dom.passphraseBackupCopyStatus.textContent = '已复制';
+        }
+        return;
+      }
+    } catch {
+      // Fallback hint below
+    }
+    backupPassphraseRevealed = true;
+    if (dom.passphraseBackupValue) {
+      dom.passphraseBackupValue.textContent = backupPassphrasePlain;
+    }
+    if (dom.btnPassphraseBackupToggle) {
+      dom.btnPassphraseBackupToggle.textContent = '隐藏口令';
+    }
+    if (dom.passphraseBackupCopyStatus) {
+      dom.passphraseBackupCopyStatus.textContent = '请长按上方明文手动复制';
+    }
+  });
+
+  dom.btnPassphraseBackupConfirm?.addEventListener('click', () => {
+    clearPassphraseBackupCard();
+  });
+
+  async function finalizeCreatedVaultPassphrase(inputEl, pass, res) {
+    const wasGenerated = Boolean(inputEl && generatedPassphraseMap.get(inputEl) === pass);
+    if (inputEl) {
+      generatedPassphraseMap.delete(inputEl);
+      inputEl.type = 'password';
+      inputEl.value = '';
+    }
+    if (res?.created) {
+      const stored = await maybeStoreVaultCredential(pass);
+      if (wasGenerated || !stored) {
+        showPassphraseBackupCard(pass, { generated: wasGenerated, stored });
+      }
+    }
+  }
+
   async function handleLockVault() {
+    clearPassphraseBackupCard();
     suppressAutoPrepareAuth = true;
     stopAuthTimers();
     clearPendingAuthStorage();
@@ -1874,6 +2034,7 @@ async function bootstrapApp() {
   }
 
   async function handleLogout() {
+    clearPassphraseBackupCard();
     suppressAutoPrepareAuth = true;
     stopAuthTimers();
     clearPendingAuthStorage();
@@ -1882,6 +2043,7 @@ async function bootstrapApp() {
   }
 
   async function handleWipeIdentity({ deleteRemoteCert = false } = {}) {
+    clearPassphraseBackupCard();
     suppressAutoPrepareAuth = true;
     stopAuthTimers();
     clearPendingAuthStorage();
@@ -1906,6 +2068,7 @@ async function bootstrapApp() {
   }
 
   async function initController({ keepVault = true } = {}) {
+    clearPassphraseBackupCard();
     stopAllTimers();
     suppressAutoPrepareAuth = false;
     controller?.reset();
@@ -2110,6 +2273,9 @@ async function bootstrapApp() {
 
   // Inline Step 4 vault unlock/create form (P0-3 VAULT_REQUIRED_FOR_SIGNING prompt)
   dom.installVaultPassphrase?.addEventListener('input', () => {
+    if (generatedPassphraseMap.get(dom.installVaultPassphrase) !== dom.installVaultPassphrase.value) {
+      generatedPassphraseMap.delete(dom.installVaultPassphrase);
+    }
     const pState = controller?.state?.vaultSummary?.persistenceState || 'session-only';
     renderPassphraseStrengthHint(dom.installVaultPassphraseHint, dom.installVaultPassphrase.value, {
       creating: pState !== 'locked',
@@ -2126,10 +2292,7 @@ async function bootstrapApp() {
     }
     try {
       const res = await controller.unlockOrEnableVault(pass);
-      if (res?.created) {
-        await maybeStoreVaultCredential(pass);
-      }
-      if (dom.installVaultPassphrase) dom.installVaultPassphrase.value = '';
+      await finalizeCreatedVaultPassphrase(dom.installVaultPassphrase, pass, res);
       renderPassphraseStrengthHint(dom.installVaultPassphraseHint, '', { creating: false });
     } catch (err) {
       if (dom.installVaultError) {
@@ -2232,14 +2395,9 @@ async function bootstrapApp() {
       const site = getSelectedAuthSite();
       const wantPersist = Boolean(dom.chkAuthPersist?.checked);
       const vaultUnlocked = controller.vault.isPersistentUnlocked();
-      const wasSessionOnly =
-        (controller.state.vaultSummary?.persistenceState || 'session-only') === 'session-only';
-      const passphrase = !auto && wantPersist && !vaultUnlocked ? dom.authSavePassphrase?.value || '' : '';
-      const persistTokens = wantPersist && (vaultUnlocked || Boolean(passphrase));
-      const res = await controller.startAuth(site, { persistTokens, passphrase });
-      if (passphrase && wasSessionOnly && controller.vault.isPersistentUnlocked()) {
-        await maybeStoreVaultCredential(passphrase);
-      }
+      // Vault creation/unlocking happens strictly via explicit form submit; never read unsubmitted inputs here.
+      const persistTokens = wantPersist && vaultUnlocked;
+      const res = await controller.startAuth(site, { persistTokens });
       if (!res || res.cancelled || !res.stateId) {
         return null;
       }
@@ -2322,6 +2480,9 @@ async function bootstrapApp() {
   });
 
   dom.authSavePassphrase?.addEventListener('input', () => {
+    if (generatedPassphraseMap.get(dom.authSavePassphrase) !== dom.authSavePassphrase.value) {
+      generatedPassphraseMap.delete(dom.authSavePassphrase);
+    }
     const pState = controller?.state?.vaultSummary?.persistenceState || 'session-only';
     renderPassphraseStrengthHint(dom.authSavePassphraseHint, dom.authSavePassphrase.value, {
       creating: pState !== 'locked',
@@ -2334,11 +2495,8 @@ async function bootstrapApp() {
     const pass = dom.authSavePassphrase?.value || '';
     try {
       const res = await controller.unlockOrEnableVault(pass);
-      if (res?.created) {
-        await maybeStoreVaultCredential(pass);
-      }
+      await finalizeCreatedVaultPassphrase(dom.authSavePassphrase, pass, res);
       controller.setAuthPersistenceOptions({ persist: true });
-      if (dom.authSavePassphrase) dom.authSavePassphrase.value = '';
       renderPassphraseStrengthHint(dom.authSavePassphraseHint, '', { creating: false });
       if (dom.authError) {
         dom.authError.hidden = true;
@@ -2462,6 +2620,9 @@ async function bootstrapApp() {
 
   // Vault passphrase enable / unlock / lock controls
   dom.vaultPassphraseInput?.addEventListener('input', () => {
+    if (generatedPassphraseMap.get(dom.vaultPassphraseInput) !== dom.vaultPassphraseInput.value) {
+      generatedPassphraseMap.delete(dom.vaultPassphraseInput);
+    }
     const pState = controller?.state?.vaultSummary?.persistenceState || 'session-only';
     renderPassphraseStrengthHint(dom.vaultPassphraseHint, dom.vaultPassphraseInput.value, {
       creating: pState === 'session-only',
@@ -2478,10 +2639,7 @@ async function bootstrapApp() {
     }
     try {
       const res = await controller.unlockOrEnableVault(pass);
-      if (res?.created) {
-        await maybeStoreVaultCredential(pass);
-      }
-      if (dom.vaultPassphraseInput) dom.vaultPassphraseInput.value = '';
+      await finalizeCreatedVaultPassphrase(dom.vaultPassphraseInput, pass, res);
       renderPassphraseStrengthHint(dom.vaultPassphraseHint, '', { creating: false });
     } catch (err) {
       if (dom.vaultPassphraseError) {
@@ -2625,23 +2783,18 @@ async function bootstrapApp() {
     controller?.setNotice('good', '已模拟重载：配对并连上无线调试后可验证口令保险库续期。');
   });
 
-  // Random strong passphrase generator helper (WebCrypto CSPRNG) for one-tap creation & password-manager save
-  const generateStrongPassphrase = (length = 16) => {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-    const bytes = new Uint8Array(length);
-    crypto.getRandomValues(bytes);
-    let out = '';
-    for (let i = 0; i < length; i++) {
-      out += alphabet[bytes[i] % alphabet.length];
-    }
-    return out;
-  };
+  // Wire unbiased CSPRNG random passphrase generator buttons (only visible in creating state)
   const wireRandomGenButton = (btnId, inputId) => {
     const btn = document.getElementById(btnId);
     const input = document.getElementById(inputId);
     if (!btn || !input) return;
     btn.addEventListener('click', () => {
-      input.value = generateStrongPassphrase(16);
+      const pState = controller?.state?.vaultSummary?.persistenceState || 'session-only';
+      if (pState !== 'session-only') return;
+      const generated = generateStrongPassphrase(16);
+      generatedPassphraseMap.set(input, generated);
+      input.type = 'text';
+      input.value = generated;
       input.focus();
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
@@ -2650,7 +2803,7 @@ async function bootstrapApp() {
   wireRandomGenButton('btn-install-gen-passphrase', 'install-vault-passphrase');
   wireRandomGenButton('btn-vault-gen-passphrase', 'vault-passphrase-input');
 
-  // Soft-keyboard (IME) viewport auto-lift: ensure focused inputs always scroll cleanly above IME
+  // Soft-keyboard (IME) viewport auto-lift: scroll focused inputs cleanly above IME without redundant bottom padding
   const isEditableField = (el) => {
     if (!el || typeof el.tagName !== 'string') return false;
     const tag = el.tagName.toUpperCase();
@@ -2680,16 +2833,8 @@ async function bootstrapApp() {
   };
   document.addEventListener('focusin', (ev) => {
     if (isEditableField(ev.target)) {
-      document.body.classList.add('ime-active');
       scrollFocusedFieldAboveIme(140);
     }
-  });
-  document.addEventListener('focusout', () => {
-    setTimeout(() => {
-      if (!isEditableField(document.activeElement)) {
-        document.body.classList.remove('ime-active');
-      }
-    }, 120);
   });
   window.addEventListener('resize', () => {
     if (isEditableField(document.activeElement)) {

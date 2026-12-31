@@ -1489,8 +1489,3 @@ textarea,
 select {
   scroll-margin-block: 88px 140px;
 }
-
-body.ime-active .shell,
-body.ime-active main {
-  padding-bottom: max(180px, 38vh);
-}
