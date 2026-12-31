@@ -1036,6 +1036,8 @@ export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis
   return {
     mode: 'live',
     health: () => requestJson('/api/health'),
+    webBootOk: (sessionToken) =>
+      requestJson('/api/web/boot-ok', { method: 'POST', sessionToken, body: {} }),
     pairRequest: () => requestJson('/api/pair/request', { method: 'POST', body: {} }),
     pairPoll: (requestId) =>
       requestJson(`/api/pair/poll?requestId=${encodeURIComponent(requestId)}`),
@@ -2106,6 +2108,12 @@ export class InstallerController {
       this.state.pair.error = '';
       this.state.activeStep = 'hdc';
       this._emit();
+      const caps = Array.isArray(this.state.health?.capabilities)
+        ? this.state.health.capabilities
+        : [];
+      if (caps.includes('web.bootOk') && typeof this.transport?.webBootOk === 'function') {
+        Promise.resolve(this.transport.webBootOk(this._sessionToken)).catch(() => {});
+      }
       return res;
     }
     if (res.status === 'denied' || res.status === 'expired') {

@@ -1,405 +1,127 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
-  <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-  <title>HarmonyOS 应用安装助手</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%23286983'/%3E%3Cpath d='M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27 18 29.5 12.4 27 8.5 23.3 8.5 18.2V11.4L18 7.5Z' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14 18.2 16.9 21.1 22.6 15' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./rosepine-tokens.css">
-  <link rel="stylesheet" href="./pages.css">
-  <script type="module" src="./pages.js"></script>
-</head>
-<body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand">
-        <svg class="brand-icon" width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <rect width="36" height="36" rx="11" fill="var(--rosepine-accent)"/>
-          <path d="M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27.0 18 29.5C12.4 27.0 8.5 23.3 8.5 18.2V11.4L18 7.5Z" stroke="var(--rosepine-on-accent)" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M14 18.2 16.9 21.1 22.6 15.0" stroke="var(--rosepine-on-accent)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <span class="brand-name">HarmonyOS 应用安装助手</span>
-      </div>
-      <div class="theme-switch" role="group" aria-label="外观主题">
-        <button class="theme-opt" type="button" data-theme-choice="auto" aria-pressed="true">自动</button>
-        <button class="theme-opt" type="button" data-theme-choice="light" aria-pressed="false">Dawn</button>
-        <button class="theme-opt" type="button" data-theme-choice="dark" aria-pressed="false">Rosé Pine</button>
-      </div>
-    </div>
-  </header>
-
-  <main
-    id="pages-root"
-    class="container main-stack"
-    data-release-base-url=""
-    data-bridge-sha256=""
-  >
-    <!-- Subtle Anti-Phishing Origin Guard -->
-    <div id="origin-guard" class="origin-guard is-warn" role="region" aria-label="来源安全核验">
-      <span class="origin-guard-dot" aria-hidden="true"></span>
-      <span id="origin-guard-text" class="origin-guard-text">核对地址栏为 noahhhi.github.io 或 http://127.0.0.1:41761/</span>
-      <button
-        class="info-btn"
-        type="button"
-        aria-label="了解更多"
-        aria-expanded="false"
-        aria-controls="popover-origin-security"
-        aria-haspopup="dialog"
-      >
-        <span class="info-btn-circle" aria-hidden="true">i</span>
-      </button>
-    </div>
-
-    <!-- Optional Read-Only Docs Context Banner (populated solely from URL hash hints, zero network fetch) -->
-    <div id="docs-env-banner" class="docs-env-banner" role="status" hidden>
-      <span id="docs-env-text"></span>
-    </div>
-
-    <!-- Primary Surface: Zero-Command 2-Step PineTerm Entry -->
-    <section class="card card-hero" aria-labelledby="hero-title">
-      <div class="hero-main">
-        <h1 id="hero-title">两步免命令行进入本机应用安装助手</h1>
-        <p class="hero-lead">
-          未实名华为账号也可直接签发 14 天调试签名，同源私钥全程留在本机加密保险库，续签覆盖不丢应用数据。
-        </p>
-
-        <!-- Lightweight Rosé Pine Inline SVG 2-Step Diagram (zero inline style, zero external image) -->
-        <figure class="hero-diagram" aria-label="两步进入应用安装助手流程示意图">
-          <svg class="flow-svg" viewBox="0 0 640 124" role="img" aria-label="步骤一安装松端，步骤二唤起本机应用安装助手">
-            <rect class="svg-card" x="6" y="10" width="248" height="104" rx="16"/>
-            <circle class="svg-badge" cx="38" cy="40" r="14"/>
-            <text class="svg-badge-num" x="38" y="45" text-anchor="middle">1</text>
-            <text class="svg-title" x="62" y="45">应用市场安装 PineTerm</text>
-            <text class="svg-sub" x="24" y="74">开源松端 · 零命令行体验</text>
-            <text class="svg-sub" x="24" y="96">商店纯净版仅含文档与终端</text>
-
-            <path class="svg-arrow" d="M270 62 H366 M354 52 L366 62 L354 72"/>
-            <rect class="svg-pill" x="278" y="28" width="84" height="22" rx="11"/>
-            <text class="svg-pill-text" x="320" y="43" text-anchor="middle">精确唤起</text>
-
-            <rect class="svg-card svg-card-accent" x="386" y="10" width="248" height="104" rx="16"/>
-            <circle class="svg-badge svg-badge-accent" cx="418" cy="40" r="14"/>
-            <text class="svg-badge-num-accent" x="418" y="45" text-anchor="middle">2</text>
-            <text class="svg-title" x="442" y="45">在松端中打开安装助手</text>
-            <text class="svg-mono" x="404" y="74">pineterm://workspace</text>
-            <text class="svg-sub" x="404" y="96">防钓鱼校验 · 本地签装与续期</text>
-          </svg>
-        </figure>
-      </div>
-
-      <ol class="flow-list flow-list-two" aria-label="两步快速进入流程">
-        <li class="flow-item flow-step-card">
-          <span class="flow-num">1</span>
-          <div class="flow-body">
-            <div class="heading-with-info">
-              <h2>下载终端 PineTerm（松端）</h2>
-              <button
-                class="info-btn"
-                type="button"
-                aria-label="了解更多"
-                aria-expanded="false"
-                aria-controls="popover-companion-terminal"
-                aria-haspopup="dialog"
-              >
-                <span class="info-btn-circle" aria-hidden="true">i</span>
-              </button>
-            </div>
-            <p>前往华为应用市场搜索并安装开源终端 <strong>PineTerm（松端）</strong>。</p>
-            <div class="flow-inline-actions">
-              <a
-                id="btn-pineterm-appgallery"
-                class="btn btn-secondary btn-sm"
-                href="https://appgallery.huawei.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                前往华为应用市场 ↗
-              </a>
-            </div>
-          </div>
-        </li>
-
-        <li class="flow-item flow-step-card is-primary-step">
-          <span class="flow-num is-accent">2</span>
-          <div class="flow-body">
-            <div class="heading-with-info">
-              <h2>在松端中打开应用安装助手</h2>
-              <button
-                class="info-btn"
-                type="button"
-                aria-label="了解更多"
-                aria-expanded="false"
-                aria-controls="popover-workspace-deeplink"
-                aria-haspopup="dialog"
-              >
-                <span class="info-btn-circle" aria-hidden="true">i</span>
-              </button>
-            </div>
-            <p>精确深度链接 <code>pineterm://workspace</code> 直达本机应用安装助手，免手敲命令。</p>
-            <div class="flow-inline-actions">
-              <a
-                id="btn-open-pineterm-workspace"
-                class="btn btn-primary"
-                href="pineterm://workspace"
-              >
-                下一步 · 在松端中打开应用安装助手
-              </a>
-            </div>
-          </div>
-        </li>
-      </ol>
-    </section>
-
-    <!-- Secondary Collapsible Fallback: Manual Loopback Console / HiSH Last Resort -->
-    <section class="card card-fallback" aria-labelledby="fallback-title">
-      <div class="fallback-head">
-        <div class="fallback-head-copy">
-          <div class="heading-with-info">
-            <h2 id="fallback-title">或手动打开本机应用安装助手 / 备用方案（最后手段）</h2>
-            <button
-              class="info-btn"
-              type="button"
-              aria-label="了解更多"
-              aria-expanded="false"
-              aria-controls="popover-why-hish"
-              aria-haspopup="dialog"
-            >
-              <span class="info-btn-circle" aria-hidden="true">i</span>
-            </button>
-          </div>
-          <p class="fallback-sub">已启动本机回环桥接、需要离线演练，或无松端时使用 HiSH 过渡可展开。</p>
-        </div>
-        <button
-          id="btn-toggle-hish"
-          class="btn btn-secondary btn-sm"
-          type="button"
-          aria-expanded="false"
-          aria-controls="hish-fallback-body"
-        >
-          展开备用入口
-        </button>
-      </div>
-
-      <div id="hish-fallback-body" class="fallback-body" hidden>
-        <div class="manual-entry-strip">
-          <div class="manual-entry-copy">
-            <strong>直接打开本机应用安装助手或离线试玩</strong>
-            <p>本机已监听 <code>127.0.0.1:41761</code> 时可同源直连，也可免设备离线体验全流程。</p>
-          </div>
-          <div class="manual-entry-actions">
-            <a id="btn-open-console" class="btn btn-primary btn-sm" href="http://127.0.0.1:41761/">
-              打开本机应用安装助手
-            </a>
-            <a id="btn-open-demo" class="btn btn-secondary btn-sm" href="./app.html?demo=1">
-              离线试玩
-            </a>
-          </div>
-        </div>
-
-        <div class="fallback-cols fold-split">
-          <!-- Left: Compact HiSH Setup -->
-          <div class="fallback-col">
-            <h3 class="sub-heading">备用方案：HiSH 临时微桥接</h3>
-            <ol class="step-list">
-              <li>
-                <strong>新建 QEMU Alpine 实例</strong>
-                <p>
-                  在 <a href="https://appgallery.huawei.com/app/detail?id=app.hackeris.hish" rel="noopener noreferrer" target="_blank">HiSH ↗</a> 中选择 QEMU（旧版）与内置 Alpine Linux。
-                </p>
-              </li>
-              <li>
-                <div class="heading-with-info">
-                  <strong>单端口映射 <code>41761 → 41761</code> 并开启后台运行</strong>
-                  <button
-                    class="info-btn"
-                    type="button"
-                    aria-label="了解更多"
-                    aria-expanded="false"
-                    aria-controls="popover-hish-port"
-                    aria-haspopup="dialog"
-                  >
-                    <span class="info-btn-circle" aria-hidden="true">i</span>
-                  </button>
-                </div>
-                <p>映射客户机 <code>41761</code> 到主机 <code>41761</code>，并开启 HiSH「设置 → 后台运行」。</p>
-              </li>
-              <li>
-                <strong>启动桥接并打开无线调试</strong>
-                <p>在终端运行 <code>sb-bridge</code>，并在系统开发者选项中开启无线调试。</p>
-              </li>
-            </ol>
-          </div>
-
-          <!-- Right: Bridge Launch Command -->
-          <div class="fallback-col">
-            <div class="cmd-head">
-              <h3 class="sub-heading">启动本地微桥接</h3>
-              <span id="sha-status" class="status-tag">仅网页配对模式</span>
-            </div>
-
-            <div id="cmd-placeholder-wrap" class="cmd-panel">
-              <pre class="cmd-code" tabindex="0">./sb-bridge</pre>
-              <p class="cmd-note">
-                本页仅发布网页版应用安装助手：请在终端运行已校验的 <code>sb-bridge</code>，或在下方填入可信 HTTPS 发布源。
-              </p>
-            </div>
-
-            <div id="cmd-ready-wrap" class="cmd-panel" hidden>
-              <pre id="bootstrap-cmd" class="cmd-code" tabindex="0"></pre>
-              <div class="cmd-actions">
-                <button id="btn-copy-cmd" class="btn btn-primary btn-sm" type="button">复制命令</button>
-                <span id="copy-feedback" class="copy-feedback" role="status" aria-live="polite"></span>
-              </div>
-              <p id="unpinned-sha-warning" class="cmd-warn" hidden>
-                未固定 SHA-256：上方命令仅下载并输出校验值，核对一致后再手动执行。
-              </p>
-              <div id="sha-strip" class="sha-strip">
-                <span class="sha-label">SHA-256</span>
-                <code id="sha-display" class="sha-value">-</code>
-              </div>
-            </div>
-
-            <details class="config-drawer">
-              <summary>自定义 HTTPS 发布源与 SHA-256</summary>
-              <div class="config-grid">
-                <label class="field">
-                  <span>HTTPS 发布基础 URL</span>
-                  <input
-                    id="input-base-url"
-                    type="url"
-                    inputmode="url"
-                    autocomplete="off"
-                    spellcheck="false"
-                    placeholder="https://example.org/releases/latest/download"
-                  >
-                </label>
-                <label class="field">
-                  <span>SHA-256（64 位十六进制，留空则仅下载不运行）</span>
-                  <input
-                    id="input-sha256"
-                    type="text"
-                    autocomplete="off"
-                    spellcheck="false"
-                    placeholder="留空或填入 64 位 SHA-256"
-                  >
-                </label>
-              </div>
-              <p id="config-error" class="inline-error" hidden></p>
-              <div class="config-actions">
-                <button id="btn-apply-config" class="btn btn-secondary btn-sm" type="button">应用</button>
-                <button id="btn-reset-config" class="btn-link" type="button">重置</button>
-              </div>
-            </details>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="container site-footer">
-    <p>
-      纯静态零外链 · 零安装包分发 ·
-      <a href="pineterm://workspace">在松端中打开应用安装助手</a> ·
-      <a href="http://127.0.0.1:41761/">本机应用安装助手</a> ·
-      <a href="./app.html?demo=1">离线试玩</a>
-    </p>
-  </footer>
-
-  <!-- Accessible (i) Info Popovers -->
-  <div id="info-backdrop" class="info-backdrop" hidden></div>
-
-  <div
-    id="popover-origin-security"
-    class="info-popover"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="popover-origin-security-title"
-    hidden
-  >
-    <div class="info-popover-head">
-      <h3 id="popover-origin-security-title" class="info-popover-title">防钓鱼与开源安全提示</h3>
-      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
-    </div>
-    <div class="info-popover-body">
-      <p>确认终端配对码或输入口令保险库密码前，请先核对浏览器地址栏仅为官方 GitHub Pages（<code>https://noahhhi.github.io</code>）或本机回环地址（<code>http://127.0.0.1:41761/</code>）。</p>
-      <p>切勿信任任何非官方域名上的克隆页、镜像站或第三方转发页，也不要在陌生域名下确认配对或输入口令。</p>
-      <p>本页采用纯静态开源代码与严格内容安全策略（CSP），零外链脚本，所有密钥与令牌均留在本机。</p>
-    </div>
-  </div>
-
-  <div
-    id="popover-companion-terminal"
-    class="info-popover"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="popover-companion-terminal-title"
-    hidden
-  >
-    <div class="info-popover-head">
-      <h3 id="popover-companion-terminal-title" class="info-popover-title">关于 PineTerm（松端）版本说明</h3>
-      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
-    </div>
-    <div class="info-popover-body">
-      <p><strong>PineTerm（松端）</strong>基于开源 <code>libghostty-vt</code> 内核。<strong>商店纯净版仅提供文档/终端能力，完整单机免电脑签装需配合本地桥接/全功能终端。</strong></p>
-      <p>本页面仅提供网页配对文档与本地应用安装助手入口，不随页分发任何应用安装包二进制。</p>
-    </div>
-  </div>
-
-  <div
-    id="popover-workspace-deeplink"
-    class="info-popover"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="popover-workspace-deeplink-title"
-    hidden
-  >
-    <div class="info-popover-head">
-      <h3 id="popover-workspace-deeplink-title" class="info-popover-title">精确深度链接防钓鱼校验</h3>
-      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
-    </div>
-    <div class="info-popover-body">
-      <p>本按钮仅唤起无参数的精确深度链接 <code>pineterm://workspace</code>，不携带任意 URL、端口或脚本参数，防止第三方钓鱼页劫持跳转目标。</p>
-      <p>松端收到唤起后会先展示官方来源确认弹层，确认后仅在同源本机应用安装助手内打开操作界面。</p>
-    </div>
-  </div>
-
-  <div
-    id="popover-why-hish"
-    class="info-popover"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="popover-why-hish-title"
-    hidden
-  >
-    <div class="info-popover-head">
-      <h3 id="popover-why-hish-title" class="info-popover-title">为什么仅在无桥接时使用备用方案</h3>
-      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
-    </div>
-    <div class="info-popover-body">
-      <p>手机普通浏览器无法直接连接系统无线调试 TCP 端口；若尚未使用全功能松端或外部本机桥接，可临时借助 HiSH 运行 <code>sb-bridge</code> 作为兜底。</p>
-      <p>当本机已有桥接服务监听 <code>127.0.0.1:41761</code> 后，即可直接访问本机应用安装助手，无需再保留 HiSH。</p>
-    </div>
-  </div>
-
-  <div
-    id="popover-hish-port"
-    class="info-popover"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="popover-hish-port-title"
-    hidden
-  >
-    <div class="info-popover-head">
-      <h3 id="popover-hish-port-title" class="info-popover-title">单端口映射与后台运行</h3>
-      <button class="info-popover-close" type="button" aria-label="关闭说明">✕</button>
-    </div>
-    <div class="info-popover-body">
-      <p>端口 <code>41761 → 41761</code> 同时复用为本机应用安装助手与华为登录回调地址，无需映射额外端口。</p>
-      <p>请务必开启 HiSH 的 <strong>设置 → 后台运行</strong>（或与浏览器保持分屏/悬浮窗），避免切换登录华为账号时系统冻结后台导致连接中断。</p>
-    </div>
-  </div>
-</body>
-</html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-b+WrNCf3TF6Wdt6aePWRuOLFNm5y7UaQ9GYH7oxEvDQ='; script-src 'sha256-buK0oWlMNpqwVr/5x+T1GznwqV1kWsDj868mhYYq0N4='; img-src 'self' data:; base-uri 'none'; form-action 'none'"><title>HarmonyOS 应用安装助手</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%23286983'/%3E%3Cpath d='M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27 18 29.5 12.4 27 8.5 23.3 8.5 18.2V11.4L18 7.5Z' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14 18.2 16.9 21.1 22.6 15' fill='none' stroke='%23fffaf3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"><style>:root{color-scheme:light dark;--rosepine-canvas: #faf4ed;--rosepine-canvas-alt: #eee7f0;--rosepine-surface: #fffaf3;--rosepine-overlay: #f2e9e1;--rosepine-text: #332e48;--rosepine-muted: #655d76;--rosepine-border: #ded0d3;--rosepine-accent: #286983;--rosepine-secondary: #76578b;--rosepine-on-accent: #fffaf3;--rosepine-accent-hover: #245f76;--rosepine-accent-pressed: #20546a;--rosepine-control-hover: #f7ede6;--rosepine-control-pressed: #eee1da;--rosepine-glow: #d9c7e4;--rosepine-radius-surface: 1.375rem;--rosepine-radius-control: .875rem;--rosepine-press-travel: 2px;--rosepine-color-duration: .14s;--rosepine-press-duration: .11s;--rosepine-shadow-surface: 0 2px 5px rgb(51 46 72 / .1), 0 12px 26px -9px rgb(51 46 72 / .23), inset 0 1px 0 rgb(255 255 255 / .72);--rosepine-shadow-media: 0 2px 6px rgb(51 46 72 / .13), 0 17px 32px -11px rgb(51 46 72 / .29);--rosepine-shadow-control: 0 1px 2px rgb(51 46 72 / .18), 0 5px 10px -4px rgb(51 46 72 / .29), inset 0 1px 0 rgb(255 255 255 / .68);--rosepine-shadow-action: 0 2px 3px rgb(29 77 97 / .29), 0 7px 13px -4px rgb(40 105 131 / .53), inset 0 1px 0 rgb(255 255 255 / .3);--rosepine-shadow-pressed: 0 1px 1px rgb(51 46 72 / .09), inset 0 2px 5px rgb(51 46 72 / .24);--rosepine-shadow-action-pressed: 0 1px 1px rgb(29 77 97 / .22), inset 0 2px 5px rgb(15 40 53 / .46);--rosepine-shadow-field: inset 0 2px 4px rgb(51 46 72 / .11), 0 1px 0 rgb(255 255 255 / .62);--rosepine-good: #23635a;--rosepine-good-soft: rgb(35 99 90 / .11);--rosepine-warn: #8c5319;--rosepine-warn-soft: rgb(180 112 36 / .12);--rosepine-danger: #9c3a54;--rosepine-danger-soft: rgb(156 58 84 / .11);--rosepine-accent-soft: rgb(40 105 131 / .11);--rosepine-secondary-soft: rgb(118 87 139 / .11);--rosepine-scrim: rgb(51 46 72 / .34);--rosepine-font-sans: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;--rosepine-font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace}:root[data-theme=light]{color-scheme:light}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--rosepine-canvas: #191724;--rosepine-canvas-alt: #241d30;--rosepine-surface: #211e2f;--rosepine-overlay: #26233a;--rosepine-text: #e0def4;--rosepine-muted: #b2adca;--rosepine-border: #433c52;--rosepine-accent: #9ccfd8;--rosepine-secondary: #c4a7e7;--rosepine-on-accent: #191724;--rosepine-accent-hover: #b3dce3;--rosepine-accent-pressed: #84bac7;--rosepine-control-hover: #332b42;--rosepine-control-pressed: #1c1929;--rosepine-glow: #49375a;--rosepine-shadow-surface: 0 2px 5px rgb(0 0 0 / .4), 0 12px 26px -9px rgb(0 0 0 / .58), inset 0 1px 0 rgb(255 255 255 / .1);--rosepine-shadow-media: 0 2px 6px rgb(0 0 0 / .47), 0 17px 32px -11px rgb(0 0 0 / .68);--rosepine-shadow-control: 0 1px 2px rgb(0 0 0 / .44), 0 5px 10px -4px rgb(0 0 0 / .58), inset 0 1px 0 rgb(255 255 255 / .12);--rosepine-shadow-action: 0 2px 3px rgb(0 0 0 / .49), 0 7px 13px -4px rgb(0 0 0 / .65), inset 0 1px 0 rgb(255 255 255 / .42);--rosepine-shadow-pressed: 0 1px 1px rgb(0 0 0 / .28), inset 0 2px 5px rgb(0 0 0 / .6);--rosepine-shadow-action-pressed: 0 1px 1px rgb(0 0 0 / .34), inset 0 2px 5px rgb(30 78 91 / .53);--rosepine-shadow-field: inset 0 2px 4px rgb(0 0 0 / .46), 0 1px 0 rgb(255 255 255 / .07);--rosepine-good: #9ccfd8;--rosepine-good-soft: rgb(156 207 216 / .14);--rosepine-warn: #f6c177;--rosepine-warn-soft: rgb(246 193 119 / .14);--rosepine-danger: #eb6f92;--rosepine-danger-soft: rgb(235 111 146 / .15);--rosepine-accent-soft: rgb(156 207 216 / .14);--rosepine-secondary-soft: rgb(196 167 231 / .14);--rosepine-scrim: rgb(12 10 19 / .62)}}:root[data-theme=dark]{color-scheme:dark;--rosepine-canvas: #191724;--rosepine-canvas-alt: #241d30;--rosepine-surface: #211e2f;--rosepine-overlay: #26233a;--rosepine-text: #e0def4;--rosepine-muted: #b2adca;--rosepine-border: #433c52;--rosepine-accent: #9ccfd8;--rosepine-secondary: #c4a7e7;--rosepine-on-accent: #191724;--rosepine-accent-hover: #b3dce3;--rosepine-accent-pressed: #84bac7;--rosepine-control-hover: #332b42;--rosepine-control-pressed: #1c1929;--rosepine-glow: #49375a;--rosepine-shadow-surface: 0 2px 5px rgb(0 0 0 / .4), 0 12px 26px -9px rgb(0 0 0 / .58), inset 0 1px 0 rgb(255 255 255 / .1);--rosepine-shadow-media: 0 2px 6px rgb(0 0 0 / .47), 0 17px 32px -11px rgb(0 0 0 / .68);--rosepine-shadow-control: 0 1px 2px rgb(0 0 0 / .44), 0 5px 10px -4px rgb(0 0 0 / .58), inset 0 1px 0 rgb(255 255 255 / .12);--rosepine-shadow-action: 0 2px 3px rgb(0 0 0 / .49), 0 7px 13px -4px rgb(0 0 0 / .65), inset 0 1px 0 rgb(255 255 255 / .42);--rosepine-shadow-pressed: 0 1px 1px rgb(0 0 0 / .28), inset 0 2px 5px rgb(0 0 0 / .6);--rosepine-shadow-action-pressed: 0 1px 1px rgb(0 0 0 / .34), inset 0 2px 5px rgb(30 78 91 / .53);--rosepine-shadow-field: inset 0 2px 4px rgb(0 0 0 / .46), 0 1px 0 rgb(255 255 255 / .07);--rosepine-good: #9ccfd8;--rosepine-good-soft: rgb(156 207 216 / .14);--rosepine-warn: #f6c177;--rosepine-warn-soft: rgb(246 193 119 / .14);--rosepine-danger: #eb6f92;--rosepine-danger-soft: rgb(235 111 146 / .15);--rosepine-accent-soft: rgb(156 207 216 / .14);--rosepine-secondary-soft: rgb(196 167 231 / .14);--rosepine-scrim: rgb(12 10 19 / .62)}@media(prefers-reduced-motion:reduce){:root{--rosepine-press-travel: 0px;--rosepine-color-duration: 0ms;--rosepine-press-duration: 0ms}}.heading-with-info{display:inline-flex;align-items:center;gap:6px;min-width:0}.info-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;min-height:36px;padding:0;margin:-6px -4px;border:none;border-radius:999px;background:transparent;color:var(--rosepine-muted);cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent}@media(pointer:coarse){.info-btn{width:44px;height:44px;min-width:44px;min-height:44px;margin:-10px -8px}}.info-btn-circle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;border:1px solid var(--rosepine-border);background:var(--rosepine-overlay);color:var(--rosepine-muted);font-family:var(--rosepine-font-sans);font-size:.78rem;font-weight:700;font-style:normal;line-height:1;box-shadow:var(--rosepine-shadow-control);transition:background-color var(--rosepine-color-duration) ease,border-color var(--rosepine-color-duration) ease,color var(--rosepine-color-duration) ease,box-shadow var(--rosepine-press-duration) ease,transform var(--rosepine-press-duration) ease}@media(hover:hover)and (pointer:fine){.info-btn:hover .info-btn-circle{background:var(--rosepine-control-hover);color:var(--rosepine-accent);border-color:color-mix(in srgb,var(--rosepine-accent) 46%,var(--rosepine-border))}}.info-btn:active .info-btn-circle{background:var(--rosepine-control-pressed);box-shadow:var(--rosepine-shadow-pressed);transform:translateY(var(--rosepine-press-travel))}.info-btn[aria-expanded=true] .info-btn-circle{background:var(--rosepine-accent);color:var(--rosepine-on-accent);border-color:transparent;box-shadow:var(--rosepine-shadow-action)}.info-btn:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:1px}.info-backdrop{position:fixed;inset:0;z-index:90;background:var(--rosepine-scrim);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}.info-popover{position:fixed;z-index:100;inset-inline:max(16px,env(safe-area-inset-left),env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));max-width:440px;margin-inline:auto;padding:18px 20px 20px;border-radius:var(--rosepine-radius-surface);border:1px solid var(--rosepine-border);background:var(--rosepine-surface);color:var(--rosepine-text);box-shadow:var(--rosepine-shadow-media)}@media(min-width:640px){.info-popover{inset:50% auto auto 50%;width:min(440px,calc(100vw - 32px));margin-inline:0;transform:translate(-50%,-50%)}}.info-popover-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.info-popover-title{margin:0;font-size:.98rem;font-weight:700;line-height:1.3;color:var(--rosepine-text)}.info-popover-close{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:999px;border:1px solid var(--rosepine-border);background:var(--rosepine-overlay);color:var(--rosepine-muted);font:inherit;font-size:.92rem;line-height:1;cursor:pointer;box-shadow:var(--rosepine-shadow-control);transition:background-color var(--rosepine-color-duration) ease,color var(--rosepine-color-duration) ease,box-shadow var(--rosepine-press-duration) ease,transform var(--rosepine-press-duration) ease}@media(hover:hover)and (pointer:fine){.info-popover-close:hover{background:var(--rosepine-control-hover);color:var(--rosepine-text)}}.info-popover-close:active{background:var(--rosepine-control-pressed);box-shadow:var(--rosepine-shadow-pressed);transform:translateY(var(--rosepine-press-travel))}.info-popover-close:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:2px}.info-popover-body{display:grid;gap:8px;font-size:.88rem;line-height:1.6;color:var(--rosepine-muted)}.info-popover-body p{margin:0}.info-popover-body strong{color:var(--rosepine-text);font-weight:600}.theme-switch{display:inline-flex;align-items:center;padding:3px;border-radius:999px;background:var(--rosepine-overlay);border:1px solid var(--rosepine-border);box-shadow:var(--rosepine-shadow-field);gap:2px}.theme-opt{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 10px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--rosepine-muted);font-family:var(--rosepine-font-sans);font-size:.78rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:background-color var(--rosepine-color-duration) ease,color var(--rosepine-color-duration) ease,box-shadow var(--rosepine-press-duration) ease,transform var(--rosepine-press-duration) ease}@media(hover:hover)and (pointer:fine){.theme-opt:hover:not([aria-pressed=true]){color:var(--rosepine-text);background:color-mix(in srgb,var(--rosepine-control-hover) 70%,transparent)}}.theme-opt:active{transform:translateY(var(--rosepine-press-travel))}.theme-opt[aria-pressed=true]{background:var(--rosepine-surface);color:var(--rosepine-text);border-color:var(--rosepine-border);box-shadow:var(--rosepine-shadow-control)}.theme-opt:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:1px}*,*:before,*:after{box-sizing:border-box}[hidden]{display:none!important}html{-webkit-text-size-adjust:100%;background:var(--rosepine-canvas);color:var(--rosepine-text);font-family:var(--rosepine-font-sans);line-height:1.55}body{margin:0;min-height:100dvh;color:var(--rosepine-text);background:radial-gradient(ellipse 75% 240px at 50% 0%,color-mix(in srgb,var(--rosepine-glow) 34%,transparent),transparent 72%),linear-gradient(180deg,var(--rosepine-canvas) 0%,var(--rosepine-canvas) 68%,var(--rosepine-canvas-alt) 100%);padding-bottom:max(32px,env(safe-area-inset-bottom))}a{color:var(--rosepine-accent);text-decoration:none;transition:color var(--rosepine-color-duration) ease}@media(hover:hover)and (pointer:fine){a:hover{text-decoration:underline;text-underline-offset:3px}}a:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:2px;border-radius:4px}code{font-family:var(--rosepine-font-mono);font-size:.88em;font-variant-numeric:tabular-nums;background:var(--rosepine-overlay);border:1px solid var(--rosepine-border);border-radius:7px;padding:.08em .36em;word-break:break-word}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.container{width:min(980px,100%);margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left),env(safe-area-inset-right))}.topbar{position:sticky;top:0;z-index:20;padding-top:env(safe-area-inset-top);background:color-mix(in srgb,var(--rosepine-canvas) 84%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid color-mix(in srgb,var(--rosepine-border) 72%,transparent)}.topbar-inner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-block:11px}.brand{display:inline-flex;align-items:center;gap:10px;min-width:0}.brand-icon{flex:none;border-radius:10px;box-shadow:var(--rosepine-shadow-control)}.brand-name{font-size:.96rem;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.main-stack{display:grid;gap:16px;padding-top:18px}.origin-guard{display:flex;align-items:center;gap:8px;min-height:40px;padding:5px 12px 5px 14px;border-radius:var(--rosepine-radius-control);background:var(--rosepine-surface);border:1px solid var(--rosepine-border);box-shadow:var(--rosepine-shadow-control);font-size:.8rem;font-weight:600;color:var(--rosepine-muted)}.origin-guard.is-good{border-color:color-mix(in srgb,var(--rosepine-good) 34%,var(--rosepine-border))}.origin-guard.is-warn{background:color-mix(in srgb,var(--rosepine-warn-soft) 62%,var(--rosepine-surface));border-color:color-mix(in srgb,var(--rosepine-warn) 42%,var(--rosepine-border));color:var(--rosepine-warn)}.origin-guard.is-danger{background:var(--rosepine-danger-soft);border-color:color-mix(in srgb,var(--rosepine-danger) 50%,var(--rosepine-border));color:var(--rosepine-danger)}.origin-guard-dot{width:8px;height:8px;border-radius:999px;flex-shrink:0;background:var(--rosepine-muted)}.origin-guard.is-good .origin-guard-dot{background:var(--rosepine-good)}.origin-guard.is-warn .origin-guard-dot{background:var(--rosepine-warn)}.origin-guard.is-danger .origin-guard-dot{background:var(--rosepine-danger)}.origin-guard-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.card{background:var(--rosepine-surface);border:1px solid var(--rosepine-border);border-radius:var(--rosepine-radius-surface);padding:22px;box-shadow:var(--rosepine-shadow-surface)}.card-hero{display:grid;gap:24px}.hero-main h1{margin:0 0 10px;font-size:clamp(1.42rem,3.8vw,2rem);font-weight:700;line-height:1.24;letter-spacing:-.02em;color:var(--rosepine-text)}.hero-lead{margin:0 0 20px;max-width:58ch;font-size:.96rem;color:var(--rosepine-muted)}.hero-actions{display:grid;gap:10px}.docs-env-banner{padding:10px 14px;border-radius:var(--rosepine-radius-control);background:color-mix(in srgb,var(--rosepine-accent-soft) 72%,var(--rosepine-surface));border:1px solid color-mix(in srgb,var(--rosepine-accent) 36%,var(--rosepine-border));font-size:.84rem;font-weight:600;color:var(--rosepine-text)}.hero-diagram{margin:0;padding:10px;border-radius:var(--rosepine-radius-control);background:var(--rosepine-overlay);border:1px solid var(--rosepine-border);box-shadow:var(--rosepine-shadow-field)}.flow-svg{display:block;width:100%;height:auto}.svg-card{fill:var(--rosepine-surface);stroke:var(--rosepine-border);stroke-width:1.5}.svg-card-accent{stroke:var(--rosepine-accent)}.svg-badge{fill:var(--rosepine-overlay);stroke:var(--rosepine-border);stroke-width:1.25}.svg-badge-accent{fill:var(--rosepine-accent);stroke:none}.svg-badge-num{fill:var(--rosepine-accent);font-size:13px;font-weight:700;font-family:var(--rosepine-font-sans)}.svg-badge-num-accent{fill:var(--rosepine-on-accent);font-size:13px;font-weight:700;font-family:var(--rosepine-font-sans)}.svg-title{fill:var(--rosepine-text);font-size:14px;font-weight:700;font-family:var(--rosepine-font-sans)}.svg-sub{fill:var(--rosepine-muted);font-size:12px;font-family:var(--rosepine-font-sans)}.svg-mono{fill:var(--rosepine-accent);font-size:12.5px;font-weight:600;font-family:var(--rosepine-font-mono)}.svg-arrow{fill:none;stroke:var(--rosepine-accent);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.svg-pill{fill:var(--rosepine-surface);stroke:var(--rosepine-border);stroke-width:1.2}.svg-pill-text{fill:var(--rosepine-muted);font-size:11px;font-weight:600;font-family:var(--rosepine-font-sans)}.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:11px 20px;border-radius:var(--rosepine-radius-control);border:1px solid transparent;font-family:var(--rosepine-font-sans);font-size:.94rem;font-weight:650;text-align:center;cursor:pointer;white-space:nowrap;transition:background-color var(--rosepine-color-duration) ease,border-color var(--rosepine-color-duration) ease,color var(--rosepine-color-duration) ease,box-shadow var(--rosepine-press-duration) ease,transform var(--rosepine-press-duration) ease}.btn:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:2px}.btn-sm{min-height:44px;padding:9px 16px;font-size:.86rem}.btn-primary{background:var(--rosepine-accent);color:var(--rosepine-on-accent);box-shadow:var(--rosepine-shadow-action)}@media(hover:hover)and (pointer:fine){.btn-primary:hover{text-decoration:none;background:var(--rosepine-accent-hover)}}.btn-primary:active{background:var(--rosepine-accent-pressed);box-shadow:var(--rosepine-shadow-action-pressed);transform:translateY(var(--rosepine-press-travel))}.btn-secondary{background:var(--rosepine-overlay);color:var(--rosepine-text);border-color:var(--rosepine-border);box-shadow:var(--rosepine-shadow-control)}@media(hover:hover)and (pointer:fine){.btn-secondary:hover{text-decoration:none;background:var(--rosepine-control-hover)}}.btn-secondary:active{background:var(--rosepine-control-pressed);box-shadow:var(--rosepine-shadow-pressed);transform:translateY(var(--rosepine-press-travel))}.btn:disabled{opacity:.48;box-shadow:none;transform:none;cursor:not-allowed}.btn-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border:none;border-radius:var(--rosepine-radius-control);background:transparent;color:var(--rosepine-muted);font-family:var(--rosepine-font-sans);font-size:.86rem;font-weight:600;cursor:pointer;transition:color var(--rosepine-color-duration) ease,background-color var(--rosepine-color-duration) ease,transform var(--rosepine-press-duration) ease}@media(hover:hover)and (pointer:fine){.btn-link:hover{color:var(--rosepine-text);background:var(--rosepine-control-hover)}}.btn-link:active{background:var(--rosepine-control-pressed);transform:translateY(var(--rosepine-press-travel))}.btn-link:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:2px}.flow-list{list-style:none;margin:0;padding:18px 0 0;border-top:1px solid var(--rosepine-border);display:grid;gap:16px}.flow-item{display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start}.flow-body{min-width:0}.flow-num{width:28px;height:28px;border-radius:999px;background:var(--rosepine-overlay);border:1px solid var(--rosepine-border);color:var(--rosepine-accent);font-size:.82rem;font-weight:700;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;justify-content:center}.flow-item h2{margin:1px 0 3px;font-size:.96rem;font-weight:650;line-height:1.3}.flow-item p{margin:0;font-size:.88rem;color:var(--rosepine-muted)}.flow-inline-actions{margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.flow-slot-btn{width:fit-content;max-width:100%;white-space:normal;line-height:1.3}.flow-link{font-size:.86rem;font-weight:650;color:var(--rosepine-accent)}.flow-sep{color:var(--rosepine-border)}.card-fallback{background:color-mix(in srgb,var(--rosepine-surface) 88%,var(--rosepine-overlay))}.fallback-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}.fallback-head-copy{display:grid;gap:4px;min-width:0}.fallback-head h2{margin:0;font-size:1rem;font-weight:650;line-height:1.3}.fallback-sub{margin:0;font-size:.86rem;color:var(--rosepine-muted)}.flow-step-card{padding:16px;border-radius:var(--rosepine-radius-control);background:var(--rosepine-overlay);border:1px solid var(--rosepine-border);box-shadow:var(--rosepine-shadow-control)}.flow-step-card.is-primary-step{background:color-mix(in srgb,var(--rosepine-accent-soft) 55%,var(--rosepine-surface));border-color:color-mix(in srgb,var(--rosepine-accent) 42%,var(--rosepine-border))}.flow-num.is-accent{background:var(--rosepine-accent);border-color:transparent;color:var(--rosepine-on-accent)}.manual-entry-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:14px 16px;border-radius:var(--rosepine-radius-control);background:var(--rosepine-surface);border:1px solid var(--rosepine-border);box-shadow:var(--rosepine-shadow-control)}.manual-entry-copy{min-width:0;flex:1 1 240px}.manual-entry-copy strong{display:block;font-size:.92rem;color:var(--rosepine-text)}.manual-entry-copy p{margin:3px 0 0;font-size:.84rem;color:var(--rosepine-muted)}.manual-entry-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.fallback-cols{display:grid;gap:20px}.fallback-body{margin-top:18px;padding-top:18px;border-top:1px solid var(--rosepine-border);display:grid;gap:18px}.fallback-col{min-width:0}.sub-heading{margin:0 0 12px;font-size:.92rem;font-weight:700;color:var(--rosepine-secondary);line-height:1.3}.step-list{margin:0;padding-left:18px;display:grid;gap:12px;font-size:.88rem;color:var(--rosepine-muted)}.step-list li{padding-left:2px}.step-list strong{color:var(--rosepine-text);font-weight:600}.step-list p{margin:4px 0 0}.cmd-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.cmd-head .sub-heading{margin:0}.status-tag{font-size:.78rem;font-weight:600;color:var(--rosepine-muted)}.status-tag.is-good{color:var(--rosepine-good)}.cmd-panel{display:grid;gap:10px}.cmd-code{margin:0;padding:13px 14px;border-radius:var(--rosepine-radius-control);border:1px solid var(--rosepine-border);background:var(--rosepine-overlay);color:var(--rosepine-text);box-shadow:var(--rosepine-shadow-field);font-family:var(--rosepine-font-mono);font-size:.82rem;line-height:1.55;white-space:pre-wrap;word-break:break-all;overflow-x:auto}.cmd-code:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:1px}.cmd-note{margin:0;font-size:.84rem;color:var(--rosepine-muted)}.cmd-warn{margin:0;padding:10px 12px;border-radius:var(--rosepine-radius-control);background:var(--rosepine-warn-soft);color:var(--rosepine-warn);font-size:.84rem;font-weight:600}.cmd-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.copy-feedback{font-size:.84rem;font-weight:600;color:var(--rosepine-good)}.sha-strip{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font-size:.8rem;color:var(--rosepine-muted)}.sha-label{font-weight:600;flex-shrink:0}.sha-value{font-size:.78rem;word-break:break-all}.config-drawer{margin-top:14px;padding-top:12px;border-top:1px solid var(--rosepine-border)}.config-drawer summary{cursor:pointer;font-size:.86rem;font-weight:600;color:var(--rosepine-muted);list-style-position:inside;padding-block:4px}@media(hover:hover)and (pointer:fine){.config-drawer summary:hover{color:var(--rosepine-text)}}.config-drawer summary:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:2px;border-radius:6px}.config-grid{margin-top:12px;display:grid;gap:10px}.field{display:grid;gap:5px;font-size:.82rem;font-weight:600;color:var(--rosepine-muted)}.field input{width:100%;min-height:44px;padding:9px 12px;border-radius:var(--rosepine-radius-control);border:1px solid var(--rosepine-border);background:var(--rosepine-overlay);color:var(--rosepine-text);box-shadow:var(--rosepine-shadow-field);font-family:var(--rosepine-font-mono);font-size:.84rem;transition:border-color var(--rosepine-color-duration) ease}.field input:focus{border-color:var(--rosepine-accent);outline:none}.field input:focus-visible{outline:2px solid var(--rosepine-accent);outline-offset:1px}.inline-error{margin:10px 0 0;padding:10px 12px;border-radius:var(--rosepine-radius-control);background:var(--rosepine-danger-soft);color:var(--rosepine-danger);font-size:.84rem;font-weight:600}.config-actions{margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}.site-footer{margin-top:24px;text-align:center;font-size:.82rem;color:var(--rosepine-muted)}.site-footer p{margin:0}@media(min-width:700px){.main-stack{padding-top:32px;gap:20px}.card{padding:28px}.hero-actions{grid-template-columns:auto auto;justify-content:start;gap:12px}.flow-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.fallback-cols{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px;align-items:start}}@media(horizontal-viewport-segments:2){.fold-split{grid-template-columns:env(viewport-segment-width 0 0) 1fr;column-gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0))}}@media(min-width:1080px){.main-stack{padding-top:40px}.card{padding:32px}}</style><script type="module">var q=["auto","light","dark"],I="noahhhi.github.io",k="127.0.0.1",T="41761";function j(n=globalThis.location){let e="",t="",o="";try{if(typeof n=="string"){let s=new URL(n);e=s.protocol.toLowerCase(),t=s.hostname.toLowerCase(),o=s.port||""}else n&&typeof n=="object"&&(e=String(n.protocol||"").toLowerCase(),t=String(n.hostname||"").toLowerCase(),o=String(n.port||""))}catch{e="",t="",o=""}if(e==="https:"&&t===I&&(!o||o==="443"))return{trusted:!0,kind:"official-pages",tone:"good",hostLabel:I,statusText:`\u5B98\u65B9\u9759\u6001\u9875 \xB7 ${I}`};if(e==="http:"&&t===k&&o===T)return{trusted:!0,kind:"official-loopback",tone:"good",hostLabel:`${k}:${T}`,statusText:`\u672C\u673A\u63A7\u5236\u53F0 \xB7 ${k}:${T}`};if(e==="http:"&&(t===k||t==="localhost")){let s=o?`${t}:${o}`:t;return{trusted:!1,kind:"loopback-nonstandard",tone:"warn",hostLabel:s,statusText:`\u672C\u673A\u975E\u9ED8\u8BA4\u7AEF\u53E3\uFF08${s}\uFF09\xB7 \u8BF7\u786E\u8BA4\u7531\u672C\u673A\u7EC8\u7AEF\u542F\u52A8`}}if(e==="file:")return{trusted:!1,kind:"local-file",tone:"warn",hostLabel:"\u672C\u5730\u6587\u4EF6",statusText:"\u672C\u5730\u6587\u4EF6\u9884\u89C8 \xB7 \u5207\u52FF\u5728\u964C\u751F\u57DF\u540D\u914D\u5BF9\u6216\u8F93\u5165\u53E3\u4EE4"};let r=t||"\u672A\u77E5\u6765\u6E90";return{trusted:!1,kind:"untrusted",tone:"danger",hostLabel:r,statusText:`\u975E\u5B98\u65B9\u57DF\u540D\uFF08${r}\uFF09\xB7 \u8C28\u9632\u9493\u9C7C\u514B\u9686\uFF0C\u5207\u52FF\u914D\u5BF9\u6216\u8F93\u5165\u53E3\u4EE4`}}function P(n=globalThis.document,e=globalThis.location){let t=j(e);if(!n)return t;let o=n.getElementById("origin-guard"),r=n.getElementById("origin-guard-text");return o&&(o.className=`origin-guard is-${t.tone}`,o.setAttribute("data-origin-kind",t.kind),o.setAttribute("data-origin-trusted",t.trusted?"true":"false")),r&&(r.textContent=t.statusText),t}function B(n,e=globalThis.document){let t=q.includes(n)?n:"auto";if(!e?.documentElement)return t;t==="auto"?e.documentElement.removeAttribute("data-theme"):e.documentElement.setAttribute("data-theme",t);let o=e.querySelectorAll("[data-theme-choice]");for(let r of o){let s=r.getAttribute("data-theme-choice")===t;r.setAttribute("aria-pressed",s?"true":"false")}return t}function H(n=globalThis.document,e=""){if(!n)return null;let t="auto";try{let s=e||(typeof globalThis.location=="object"?globalThis.location.search:""),u=new URLSearchParams(s).get("theme");u==="light"||u==="dawn"?t="light":(u==="dark"||u==="rosepine")&&(t="dark")}catch{t="auto"}let o=B(t,n),r=Array.from(n.querySelectorAll("[data-theme-choice]"));for(let s of r)s.addEventListener("click",()=>{let u=s.getAttribute("data-theme-choice")||"auto";o=B(u,n)});return{getTheme:()=>o,setTheme:s=>(o=B(s,n),o)}}function U(n=globalThis.document){if(!n)return null;let e=n.getElementById("info-backdrop"),t=Array.from(n.querySelectorAll("button.info-btn[aria-controls]")),o=null,r=null;function s({restoreFocus:i=!0}={}){if(!r&&!o)return!1;let a=o;return r&&(r.hidden=!0),o&&o.setAttribute("aria-expanded","false"),e&&(e.hidden=!0),r=null,o=null,i&&a&&typeof a.focus=="function"&&a.focus(),!0}function u(i){let a=i.getAttribute("aria-controls");if(!a)return!1;let l=n.getElementById(a);if(!l)return!1;if(o===i&&r===l&&!l.hidden)return s({restoreFocus:!0}),!1;s({restoreFocus:!1}),o=i,r=l,i.setAttribute("aria-expanded","true"),l.hidden=!1,e&&(e.hidden=!1);let m=l.querySelector(".info-popover-close");return m&&typeof m.focus=="function"&&m.focus(),!0}for(let i of t)i.setAttribute("aria-expanded","false"),i.addEventListener("click",a=>{a.stopPropagation(),u(i)});let f=Array.from(n.querySelectorAll(".info-popover"));for(let i of f)i.hidden=!0,i.querySelector(".info-popover-close")?.addEventListener("click",l=>{l.stopPropagation(),s({restoreFocus:!0})});return e?.addEventListener("click",()=>{s({restoreFocus:!0})}),n.addEventListener("click",i=>{if(!r)return;let a=i.target;r.contains(a)||o&&o.contains(a)||s({restoreFocus:!0})}),n.addEventListener("keydown",i=>{i.key==="Escape"&&r&&(i.preventDefault(),s({restoreFocus:!0}))}),{openById(i){let a=t.find(l=>l.getAttribute("aria-controls")===i);return a?u(a):!1},close:i=>s(i),getActiveId:()=>r?.id||null,getTriggerCount:()=>t.length}}var v=/^[a-f0-9]{64}$/i;function D(n=""){let e=String(n||"").replace(/^#/,"").trim();if(!e)return null;let t=null,o=e;try{o=decodeURIComponent(e)}catch{o=e}if(o.startsWith("{"))try{let a=JSON.parse(o);a&&typeof a=="object"&&(t=a)}catch{t=null}else if(e.includes("="))try{let a=new URLSearchParams(e),l={};for(let[m,S]of a.entries())l[m]=S;Object.keys(l).length>0&&(t=l)}catch{t=null}if(!t)return null;let r=String(t.theme||"").trim().toLowerCase(),s=r==="dark"||r==="rose-pine-moon"||r==="rosepine"?"dark":r==="light"||r==="dawn"||r==="rose-pine-dawn"?"light":"auto",u=String(t.edition||"").trim().toLowerCase(),f=u==="store"||u==="default"?u:"",i=typeof t.osVer=="string"?t.osVer.trim().slice(0,32):"";return{edition:f,theme:s,osVer:i}}function A(n){let e=String(n||"").trim();if(!e||/['"\s]/.test(e))return!1;let t;try{t=new URL(e)}catch{return!1}return t.protocol==="https:"&&!!t.hostname&&!t.username&&!t.password}function N(n,e=""){if(!A(n))return"";let o=`${String(n).trim().replace(/\/+$/,"")}/sb-bridge-linux-arm64`,r=String(e||"").trim().toLowerCase();return v.test(r)?`wget -O sb-bridge '${o}' && echo '${r}  sb-bridge' | sha256sum -c - && chmod +x sb-bridge && ./sb-bridge`:`wget -O sb-bridge '${o}' && sha256sum sb-bridge`}function R(n){let e=document.createElement("textarea");e.value=n,e.setAttribute("readonly",""),e.className="sr-only",document.body.appendChild(e),e.select();let t=!1;try{t=document.execCommand("copy")}catch{t=!1}return document.body.removeChild(e),t}function V(){if(typeof document>"u")return;H(document),U(document),P(document);let n=D(typeof location=="object"?location.hash:"");if(n){(n.theme==="light"||n.theme==="dark")&&B(n.theme,document);let c=document.getElementById("docs-env-banner"),d=document.getElementById("docs-env-text");if(c&&d&&n.edition==="store"){let _=n.osVer?`\uFF08HarmonyOS ${n.osVer}\uFF09`:"";d.textContent=`\u5F53\u524D\u5728\u677E\u7AEF\u5546\u5E97\u7EAF\u51C0\u7248\u6587\u6863\u6A21\u5F0F\u6D4F\u89C8${_}\uFF1A\u4EC5\u63D0\u4F9B\u7EC8\u7AEF\u4E0E\u6587\u6863\u6307\u5F15\uFF0C\u5B8C\u6574\u5355\u673A\u7B7E\u88C5\u9700\u914D\u5408\u672C\u5730\u6865\u63A5\u6216\u5168\u529F\u80FD\u7EC8\u7AEF\u3002`,c.hidden=!1}}let e=document.getElementById("pages-root");if(!e)return;let t=document.getElementById("btn-toggle-hish"),o=document.getElementById("hish-fallback-body");t&&o&&t.addEventListener("click",()=>{let c=o.hidden;o.hidden=!c,t.setAttribute("aria-expanded",c?"true":"false"),t.textContent=c?"\u6536\u8D77\u5907\u7528\u5165\u53E3":"\u5C55\u5F00\u5907\u7528\u5165\u53E3"});let r=(e.getAttribute("data-release-base-url")||"").trim(),s=A(r)?r:"",u=(e.getAttribute("data-bridge-sha256")||"").trim(),f=v.test(u)?u.toLowerCase():"",i=document.getElementById("cmd-placeholder-wrap"),a=document.getElementById("cmd-ready-wrap"),l=document.getElementById("unpinned-sha-warning"),m=document.getElementById("bootstrap-cmd"),S=document.getElementById("sha-display"),p=document.getElementById("sha-status"),y=document.getElementById("input-base-url"),E=document.getElementById("input-sha256"),L=document.getElementById("config-error"),O=document.getElementById("btn-copy-cmd"),g=document.getElementById("copy-feedback"),$=document.getElementById("btn-apply-config"),F=document.getElementById("btn-reset-config"),C=s,h=f,b="";function x(c){L&&(L.hidden=!c,L.textContent=c||"")}function w(){let c=A(C),d=v.test(h.trim());b=c?N(C,h):"",i&&(i.hidden=c),a&&(a.hidden=!c),l&&(l.hidden=!c||d),m&&(m.textContent=b),S&&(S.textContent=d?h.trim().toLowerCase():"\u672A\u56FA\u5B9A\uFF08\u4EC5\u4E0B\u8F7D\u5E76\u6253\u5370 sha256sum\uFF09"),p&&(c?d?(p.textContent="SHA-256 \u5F3A\u5236\u6821\u9A8C",p.className="status-tag is-good"):(p.textContent="\u4EC5\u4E0B\u8F7D\u6821\u9A8C",p.className="status-tag"):(p.textContent="\u4EC5\u7F51\u9875\u914D\u5BF9\u6A21\u5F0F",p.className="status-tag"))}y&&(y.value=s),E&&(E.value=f),w(),$&&$.addEventListener("click",()=>{let c=(y?.value||"").trim(),d=(E?.value||"").trim();if(!c){x("\u8BF7\u586B\u5199\u53EF\u4FE1\u7684 https:// \u53D1\u5E03\u57FA\u7840 URL\u3002");return}if(!A(c)){x("\u4EC5\u5141\u8BB8 https:// \u5730\u5740\uFF0C\u4E14\u4E0D\u53EF\u5305\u542B\u7A7A\u683C\u6216\u5F15\u53F7\u3002");return}if(d&&!v.test(d)){x("SHA-256 \u5FC5\u987B\u4E3A 64 \u4F4D\u5341\u516D\u8FDB\u5236\u5B57\u7B26\uFF08\u6216\u7559\u7A7A\uFF09\u3002");return}x(""),C=c,h=d.toLowerCase(),w(),g&&(g.textContent=h?"\u5DF2\u66F4\u65B0\u6821\u9A8C\u542F\u52A8\u547D\u4EE4":"\u5DF2\u66F4\u65B0\u4E0B\u8F7D\u6821\u9A8C\u547D\u4EE4")}),F&&F.addEventListener("click",()=>{x(""),C=s,h=f,y&&(y.value=s),E&&(E.value=f),w(),g&&(g.textContent="")}),O&&O.addEventListener("click",async()=>{if(!b)return;let c=!1;if(navigator.clipboard&&typeof navigator.clipboard.writeText=="function")try{await navigator.clipboard.writeText(b),c=!0}catch{c=R(b)}else c=R(b);g&&(g.textContent=c?v.test(h)?"\u5DF2\u590D\u5236\uFF0C\u524D\u5F80\u7EC8\u7AEF\u7C98\u8D34\u8FD0\u884C":"\u5DF2\u590D\u5236\uFF0C\u6838\u5BF9 SHA-256 \u540E\u518D\u8FD0\u884C":"\u8BF7\u957F\u6309\u547D\u4EE4\u6846\u624B\u52A8\u590D\u5236")})}V();export{N as buildBootstrapCommand,A as isValidHttpsReleaseUrl,D as parseDocsHashHints};</script></head><body><header class="topbar"><div class="container topbar-inner"><div class="brand"><svg class="brand-icon" width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="var(--rosepine-accent)"/><path d="M18 7.5 27.5 11.4V18.2C27.5 23.3 23.6 27.0 18 29.5C12.4 27.0 8.5 23.3 8.5 18.2V11.4L18 7.5Z" stroke="var(--rosepine-on-accent)" stroke-width="2" stroke-linejoin="round"/><path d="M14 18.2 16.9 21.1 22.6 15.0" stroke="var(--rosepine-on-accent)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-name">HarmonyOS 应用安装助手</span></div><div class="theme-switch" role="group" aria-label="外观主题"><button class="theme-opt" type="button" data-theme-choice="auto" aria-pressed="true">自动</button><button class="theme-opt" type="button" data-theme-choice="light" aria-pressed="false">Dawn</button><button class="theme-opt" type="button" data-theme-choice="dark" aria-pressed="false">Rosé Pine</button></div></div></header><main
+ id="pages-root"
+ class="container main-stack"
+ data-release-base-url=""
+ data-bridge-sha256=""
+ ><div id="origin-guard" class="origin-guard is-warn" role="region" aria-label="来源安全核验"><span class="origin-guard-dot" aria-hidden="true"></span><span id="origin-guard-text" class="origin-guard-text">核对地址栏为 noahhhi.github.io 或 http://127.0.0.1:41761/</span><button
+ class="info-btn"
+ type="button"
+ aria-label="了解更多"
+ aria-expanded="false"
+ aria-controls="popover-origin-security"
+ aria-haspopup="dialog"
+ ><span class="info-btn-circle" aria-hidden="true">i</span></button></div><div id="docs-env-banner" class="docs-env-banner" role="status" hidden><span id="docs-env-text"></span></div><section class="card card-hero" aria-labelledby="hero-title"><div class="hero-main"><h1 id="hero-title">两步免命令行进入本机应用安装助手</h1><p class="hero-lead">
+ 未实名华为账号也可直接签发 14 天调试签名，同源私钥全程留在本机加密保险库，续签覆盖不丢应用数据。
+ </p><figure class="hero-diagram" aria-label="两步进入应用安装助手流程示意图"><svg class="flow-svg" viewBox="0 0 640 124" role="img" aria-label="步骤一安装松端，步骤二唤起本机应用安装助手"><rect class="svg-card" x="6" y="10" width="248" height="104" rx="16"/><circle class="svg-badge" cx="38" cy="40" r="14"/><text class="svg-badge-num" x="38" y="45" text-anchor="middle">1</text><text class="svg-title" x="62" y="45">应用市场安装 PineTerm</text><text class="svg-sub" x="24" y="74">开源松端 · 零命令行体验</text><text class="svg-sub" x="24" y="96">商店纯净版仅含文档与终端</text><path class="svg-arrow" d="M270 62 H366 M354 52 L366 62 L354 72"/><rect class="svg-pill" x="278" y="28" width="84" height="22" rx="11"/><text class="svg-pill-text" x="320" y="43" text-anchor="middle">精确唤起</text><rect class="svg-card svg-card-accent" x="386" y="10" width="248" height="104" rx="16"/><circle class="svg-badge svg-badge-accent" cx="418" cy="40" r="14"/><text class="svg-badge-num-accent" x="418" y="45" text-anchor="middle">2</text><text class="svg-title" x="442" y="45">在松端中打开安装助手</text><text class="svg-mono" x="404" y="74">pineterm://workspace</text><text class="svg-sub" x="404" y="96">防钓鱼校验 · 本地签装与续期</text></svg></figure></div><ol class="flow-list flow-list-two" aria-label="两步快速进入流程"><li class="flow-item flow-step-card"><span class="flow-num">1</span><div class="flow-body"><div class="heading-with-info"><h2>下载终端 PineTerm（松端）</h2><button
+ class="info-btn"
+ type="button"
+ aria-label="了解更多"
+ aria-expanded="false"
+ aria-controls="popover-companion-terminal"
+ aria-haspopup="dialog"
+ ><span class="info-btn-circle" aria-hidden="true">i</span></button></div><p>前往华为应用市场搜索并安装开源终端 <strong>PineTerm（松端）</strong>。</p><div class="flow-inline-actions"><a
+ id="btn-pineterm-appgallery"
+ class="btn btn-secondary btn-sm"
+ href="https://appgallery.huawei.com/"
+ target="_blank"
+ rel="noopener noreferrer"
+ >
+ 前往华为应用市场 ↗
+ </a></div></div></li><li class="flow-item flow-step-card is-primary-step"><span class="flow-num is-accent">2</span><div class="flow-body"><div class="heading-with-info"><h2>在松端中打开应用安装助手</h2><button
+ class="info-btn"
+ type="button"
+ aria-label="了解更多"
+ aria-expanded="false"
+ aria-controls="popover-workspace-deeplink"
+ aria-haspopup="dialog"
+ ><span class="info-btn-circle" aria-hidden="true">i</span></button></div><p>精确深度链接 <code>pineterm://workspace</code> 直达本机应用安装助手，免手敲命令。</p><div class="flow-inline-actions"><a
+ id="btn-open-pineterm-workspace"
+ class="btn btn-primary"
+ href="pineterm://workspace"
+ >
+ 下一步 · 在松端中打开应用安装助手
+ </a></div></div></li></ol></section><section class="card card-fallback" aria-labelledby="fallback-title"><div class="fallback-head"><div class="fallback-head-copy"><div class="heading-with-info"><h2 id="fallback-title">或手动打开本机应用安装助手 / 备用方案（最后手段）</h2><button
+ class="info-btn"
+ type="button"
+ aria-label="了解更多"
+ aria-expanded="false"
+ aria-controls="popover-why-hish"
+ aria-haspopup="dialog"
+ ><span class="info-btn-circle" aria-hidden="true">i</span></button></div><p class="fallback-sub">已启动本机回环桥接、需要离线演练，或无松端时使用 HiSH 过渡可展开。</p></div><button
+ id="btn-toggle-hish"
+ class="btn btn-secondary btn-sm"
+ type="button"
+ aria-expanded="false"
+ aria-controls="hish-fallback-body"
+ >
+ 展开备用入口
+ </button></div><div id="hish-fallback-body" class="fallback-body" hidden><div class="manual-entry-strip"><div class="manual-entry-copy"><strong>直接打开本机应用安装助手或离线试玩</strong><p>本机已监听 <code>127.0.0.1:41761</code> 时可同源直连，也可免设备离线体验全流程。</p></div><div class="manual-entry-actions"><a id="btn-open-console" class="btn btn-primary btn-sm" href="http://127.0.0.1:41761/">
+ 打开本机应用安装助手
+ </a><a id="btn-open-demo" class="btn btn-secondary btn-sm" href="./app.html?demo=1">
+ 离线试玩
+ </a></div></div><div class="fallback-cols fold-split"><div class="fallback-col"><h3 class="sub-heading">备用方案：HiSH 临时微桥接</h3><ol class="step-list"><li><strong>新建 QEMU Alpine 实例</strong><p>
+ 在 <a href="https://appgallery.huawei.com/app/detail?id=app.hackeris.hish" rel="noopener noreferrer" target="_blank">HiSH ↗</a> 中选择 QEMU（旧版）与内置 Alpine Linux。
+ </p></li><li><div class="heading-with-info"><strong>单端口映射 <code>41761 → 41761</code> 并开启后台运行</strong><button
+ class="info-btn"
+ type="button"
+ aria-label="了解更多"
+ aria-expanded="false"
+ aria-controls="popover-hish-port"
+ aria-haspopup="dialog"
+ ><span class="info-btn-circle" aria-hidden="true">i</span></button></div><p>映射客户机 <code>41761</code> 到主机 <code>41761</code>，并开启 HiSH「设置 → 后台运行」。</p></li><li><strong>启动桥接并打开无线调试</strong><p>在终端运行 <code>sb-bridge</code>，并在系统开发者选项中开启无线调试。</p></li></ol></div><div class="fallback-col"><div class="cmd-head"><h3 class="sub-heading">启动本地微桥接</h3><span id="sha-status" class="status-tag">仅网页配对模式</span></div><div id="cmd-placeholder-wrap" class="cmd-panel"><pre class="cmd-code" tabindex="0">./sb-bridge</pre><p class="cmd-note">
+ 本页仅发布网页版应用安装助手：请在终端运行已校验的 <code>sb-bridge</code>，或在下方填入可信 HTTPS 发布源。
+ </p></div><div id="cmd-ready-wrap" class="cmd-panel" hidden><pre id="bootstrap-cmd" class="cmd-code" tabindex="0"></pre><div class="cmd-actions"><button id="btn-copy-cmd" class="btn btn-primary btn-sm" type="button">复制命令</button><span id="copy-feedback" class="copy-feedback" role="status" aria-live="polite"></span></div><p id="unpinned-sha-warning" class="cmd-warn" hidden>
+ 未固定 SHA-256：上方命令仅下载并输出校验值，核对一致后再手动执行。
+ </p><div id="sha-strip" class="sha-strip"><span class="sha-label">SHA-256</span><code id="sha-display" class="sha-value">-</code></div></div><details class="config-drawer"><summary>自定义 HTTPS 发布源与 SHA-256</summary><div class="config-grid"><label class="field"><span>HTTPS 发布基础 URL</span><input
+ id="input-base-url"
+ type="url"
+ inputmode="url"
+ autocomplete="off"
+ spellcheck="false"
+ placeholder="https://example.org/releases/latest/download"
+ ></label><label class="field"><span>SHA-256（64 位十六进制，留空则仅下载不运行）</span><input
+ id="input-sha256"
+ type="text"
+ autocomplete="off"
+ spellcheck="false"
+ placeholder="留空或填入 64 位 SHA-256"
+ ></label></div><p id="config-error" class="inline-error" hidden></p><div class="config-actions"><button id="btn-apply-config" class="btn btn-secondary btn-sm" type="button">应用</button><button id="btn-reset-config" class="btn-link" type="button">重置</button></div></details></div></div></div></section></main><footer class="container site-footer"><p>
+ 纯静态零外链 · 零安装包分发 ·
+ <a href="pineterm://workspace">在松端中打开应用安装助手</a> ·
+ <a href="http://127.0.0.1:41761/">本机应用安装助手</a> ·
+ <a href="./app.html?demo=1">离线试玩</a></p></footer><div id="info-backdrop" class="info-backdrop" hidden></div><div
+ id="popover-origin-security"
+ class="info-popover"
+ role="dialog"
+ aria-modal="true"
+ aria-labelledby="popover-origin-security-title"
+ hidden
+ ><div class="info-popover-head"><h3 id="popover-origin-security-title" class="info-popover-title">防钓鱼与开源安全提示</h3><button class="info-popover-close" type="button" aria-label="关闭说明">✕</button></div><div class="info-popover-body"><p>确认终端配对码或输入口令保险库密码前，请先核对浏览器地址栏仅为官方 GitHub Pages（<code>https://noahhhi.github.io</code>）或本机回环地址（<code>http://127.0.0.1:41761/</code>）。</p><p>切勿信任任何非官方域名上的克隆页、镜像站或第三方转发页，也不要在陌生域名下确认配对或输入口令。</p><p>本页采用纯静态开源代码与严格内容安全策略（CSP），零外链脚本；所有签名与调试私钥（WebCrypto 不可导出 ECDSA P-256、RSA-PSS 3072、PBKDF2-SHA256 210k + AES-256-GCM）均在用户本机生成与封装，算法完全公开，零后端托管。</p></div></div><div
+ id="popover-companion-terminal"
+ class="info-popover"
+ role="dialog"
+ aria-modal="true"
+ aria-labelledby="popover-companion-terminal-title"
+ hidden
+ ><div class="info-popover-head"><h3 id="popover-companion-terminal-title" class="info-popover-title">关于 PineTerm（松端）版本说明</h3><button class="info-popover-close" type="button" aria-label="关闭说明">✕</button></div><div class="info-popover-body"><p><strong>PineTerm（松端）</strong>基于开源 <code>libghostty-vt</code> 内核。<strong>商店纯净版仅提供文档/终端能力，完整单机免电脑签装需配合本地桥接/全功能终端。</strong></p><p>本页面仅提供网页配对文档与本地应用安装助手入口，不随页分发任何应用安装包二进制。</p></div></div><div
+ id="popover-workspace-deeplink"
+ class="info-popover"
+ role="dialog"
+ aria-modal="true"
+ aria-labelledby="popover-workspace-deeplink-title"
+ hidden
+ ><div class="info-popover-head"><h3 id="popover-workspace-deeplink-title" class="info-popover-title">精确深度链接防钓鱼校验</h3><button class="info-popover-close" type="button" aria-label="关闭说明">✕</button></div><div class="info-popover-body"><p>本按钮仅唤起无参数的精确深度链接 <code>pineterm://workspace</code>，不携带任意 URL、端口或脚本参数，防止第三方钓鱼页劫持跳转目标。</p><p>松端收到唤起后会先展示官方来源确认弹层，确认后仅在同源本机应用安装助手内打开操作界面。</p></div></div><div
+ id="popover-why-hish"
+ class="info-popover"
+ role="dialog"
+ aria-modal="true"
+ aria-labelledby="popover-why-hish-title"
+ hidden
+ ><div class="info-popover-head"><h3 id="popover-why-hish-title" class="info-popover-title">为什么仅在无桥接时使用备用方案</h3><button class="info-popover-close" type="button" aria-label="关闭说明">✕</button></div><div class="info-popover-body"><p>手机普通浏览器无法直接连接系统无线调试 TCP 端口；若尚未使用全功能松端或外部本机桥接，可临时借助 HiSH 运行 <code>sb-bridge</code> 作为兜底。</p><p>当本机已有桥接服务监听 <code>127.0.0.1:41761</code> 后，即可直接访问本机应用安装助手，无需再保留 HiSH。</p></div></div><div
+ id="popover-hish-port"
+ class="info-popover"
+ role="dialog"
+ aria-modal="true"
+ aria-labelledby="popover-hish-port-title"
+ hidden
+ ><div class="info-popover-head"><h3 id="popover-hish-port-title" class="info-popover-title">单端口映射与后台运行</h3><button class="info-popover-close" type="button" aria-label="关闭说明">✕</button></div><div class="info-popover-body"><p>端口 <code>41761 → 41761</code> 同时复用为本机应用安装助手与华为登录回调地址，无需映射额外端口。</p><p>请务必开启 HiSH 的 <strong>设置 → 后台运行</strong>（或与浏览器保持分屏/悬浮窗），避免切换登录华为账号时系统冻结后台导致连接中断。</p></div></div></body></html>
