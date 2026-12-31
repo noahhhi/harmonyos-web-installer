@@ -938,13 +938,19 @@ export function computeCertNearExpiryWindowMs({ notBefore = null, notAfter = nul
 }
 
 function toCertCandidate(item, nowMs) {
-  let notAfter = null;
+  const parsedTimes = [];
+  let hasUnparseableExpiry = false;
   for (const key of ['notAfter', 'expireTime', 'certExpireTime', 'endTime', 'validTime']) {
     if (item && item[key] !== undefined && item[key] !== null) {
-      const ms = parseFlexTimeMs(item[key]);
-      if (ms !== null) {
-        notAfter = ms;
-        break;
+      const rawVal = item[key];
+      if (typeof rawVal === 'string' && rawVal.trim() === '') {
+        continue;
+      }
+      const ms = parseFlexTimeMs(rawVal);
+      if (ms === null) {
+        hasUnparseableExpiry = true;
+      } else {
+        parsedTimes.push(ms);
       }
     }
   }
@@ -952,9 +958,25 @@ function toCertCandidate(item, nowMs) {
   const statusExpired = flexIdToString(item?.status).trim().toLowerCase() === 'expired';
   const flagSaysExpired = item?.expired === true || statusExpired;
   const flagSaysNotExpired = item?.expired === false;
+  let notAfter = null;
   let expired = null;
   let metadataConflict = false;
-  if (notAfter !== null) {
+  if (hasUnparseableExpiry) {
+    metadataConflict = true;
+  }
+  if (parsedTimes.length > 1) {
+    const firstExpired = parsedTimes[0] <= nowMs;
+    const minMs = Math.min(...parsedTimes);
+    const maxMs = Math.max(...parsedTimes);
+    if (
+      parsedTimes.some((t) => (t <= nowMs) !== firstExpired) ||
+      maxMs - minMs > 60_000
+    ) {
+      metadataConflict = true;
+    }
+  }
+  if (!metadataConflict && parsedTimes.length > 0) {
+    notAfter = parsedTimes[0];
     const timeExpired = notAfter <= nowMs;
     if ((!timeExpired && flagSaysExpired) || (timeExpired && flagSaysNotExpired)) {
       metadataConflict = true;
@@ -962,6 +984,9 @@ function toCertCandidate(item, nowMs) {
     } else {
       expired = timeExpired;
     }
+  } else if (metadataConflict) {
+    notAfter = parsedTimes.length > 0 ? parsedTimes[0] : null;
+    expired = false;
   } else if (typeof item?.expired === 'boolean') {
     expired = item.expired;
   } else if (statusExpired) {
@@ -1684,10 +1709,35 @@ export function createHuaweiAgcClient({
     if (!Array.isArray(env.obj.certList)) {
       throw new HuaweiApiError(502, 'CERT_LIST_FAILED', '无法解析调试证书列表。');
     }
-    const complete = env.obj.certList.every((item) => {
+    let complete = env.obj.certList.every((item) => {
       const id = flexIdToString(item?.id).trim();
       return id !== '' && isValidAgcIdentifier(id);
     });
+    if (complete) {
+      for (const totalKey of ['total', 'totalCount', 'count', 'totalNum', 'totalSize']) {
+        if (env.obj[totalKey] !== undefined && env.obj[totalKey] !== null) {
+          const totalStr = flexIdToString(env.obj[totalKey]).trim();
+          if (!/^\d+$/.test(totalStr) || Number(totalStr) > env.obj.certList.length) {
+            complete = false;
+            break;
+          }
+        }
+      }
+    }
+    if (complete) {
+      for (const pageKey of ['pageCount', 'totalPage', 'totalPages']) {
+        if (env.obj[pageKey] !== undefined && env.obj[pageKey] !== null) {
+          const pageStr = flexIdToString(env.obj[pageKey]).trim();
+          if (!/^\d+$/.test(pageStr) || Number(pageStr) > 1) {
+            complete = false;
+            break;
+          }
+        }
+      }
+    }
+    if (env.obj.hasMore === true || env.obj.more === true) {
+      complete = false;
+    }
     return { certs: env.obj.certList, complete };
   }
 
@@ -2193,7 +2243,14 @@ export function createHuaweiAgcClient({
     }
 
     const rollbackCreatedCert = async () => {
-      if (!preCertSnap.complete || !createdCertId || preExistingIds.has(createdCertId)) return;
+      if (
+        !preCertSnap.complete ||
+        !createdCertId ||
+        !isValidAgcIdentifier(createdCertId) ||
+        preExistingIds.has(createdCertId)
+      ) {
+        return;
+      }
       try {
         await deleteCertRaw(auth, teamId, createdCertId, {
           timeoutMs: ROLLBACK_TIMEOUT_MS,
@@ -2252,8 +2309,8 @@ export function createHuaweiAgcClient({
       const addId = added.certId;
       const addObjId = added.certObjectId;
 
-      // Claim ownership for rollback ONLY when preCertSnap is complete AND addId is strictly NOT in preExistingIds.
-      if (preCertSnap.complete && addId && !preExistingIds.has(addId)) {
+      // Claim ownership for rollback ONLY when preCertSnap is complete AND addId is a valid AGC ID strictly NOT in preExistingIds.
+      if (preCertSnap.complete && addId && isValidAgcIdentifier(addId) && !preExistingIds.has(addId)) {
         createdCertId = addId;
       }
 
@@ -2302,7 +2359,7 @@ export function createHuaweiAgcClient({
             }
           }
           if (matchCount === 1) {
-            if (preCertSnap.complete) {
+            if (preCertSnap.complete && isValidAgcIdentifier(matchedId)) {
               createdCertId = matchedId;
             }
             if (matchedObjId) {
@@ -2484,7 +2541,7 @@ export function createHuaweiAgcClient({
       notBefore: effectiveNotBefore,
       notAfter: cand.notAfter,
     });
-    const isExpired = !cand.metadataConflict && cand.expired === true;
+    const isExpired = !cand.metadataConflict && cand.notAfter !== null && cand.expired === true;
     const isNearExpiry =
       !cand.metadataConflict &&
       cand.notAfter !== null &&

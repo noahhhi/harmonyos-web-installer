@@ -721,7 +721,9 @@ function createSession(wire, cryptoObj, launchPollMs) {
           if (tok) pid = Number(tok);
         } catch (e) {
           if (isAbort(e) || sig?.aborted) throw isAbort(e) ? e : abortErr();
-          if (broken) break;
+          if (broken || (e instanceof HdcError && (e.code === 'HDC_OFFLINE' || e.code === 'NOT_CONNECTED' || e.status === 410))) {
+            throw e;
+          }
         }
         if (pid > 0) {
           try {
@@ -729,7 +731,9 @@ function createSession(wire, cryptoObj, launchPollMs) {
             if (st.includes(`${bundleName}:`) || st.includes(ab)) return { ok: true, running: true, pid };
           } catch (e) {
             if (isAbort(e) || sig?.aborted) throw isAbort(e) ? e : abortErr();
-            if (broken) break;
+            if (broken || (e instanceof HdcError && (e.code === 'HDC_OFFLINE' || e.code === 'NOT_CONNECTED' || e.status === 410))) {
+              throw e;
+            }
           }
           if (i >= 1) return { ok: true, running: true, pid };
         }

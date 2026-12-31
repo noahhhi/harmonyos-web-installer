@@ -247,8 +247,11 @@ export function renderQuotaRecovery(elements, quotaRecovery, { doc = globalThis.
         (c) =>
           c &&
           c.id &&
-          c.verifiedOwnedExpired !== false &&
-          (c.verifiedOwnedExpired === true || String(c.certName || '').startsWith('SBWeb_'))
+          (c.verifiedOwnedExpired === true ||
+            c.verifiedOwnedNearExpiry === true ||
+            (c.verifiedOwnedExpired !== false &&
+              c.verifiedOwnedNearExpiry !== false &&
+              String(c.certName || '').startsWith('SBWeb_')))
       )
     : rawCandidates.filter((c) => c && c.id);
   const deletingId = String(quotaRecovery.deletingId || '');
@@ -283,7 +286,7 @@ export function renderQuotaRecovery(elements, quotaRecovery, { doc = globalThis.
     if (empty) {
       empty.hidden = false;
       empty.textContent = isCert
-        ? '未发现可安全清理的本机已过期证书，请前往华为 AGC 开发者后台手动删除闲置调试证书后重试。'
+        ? '未发现可安全清理的本机已过期或即将到期证书，请前往华为 AGC 开发者后台手动删除闲置调试证书后重试。'
         : '未获取到可清理的 Profile，请前往华为 AGC 开发者后台手动删除闲置 Profile 后重试。';
     }
     return nextKey;
@@ -320,6 +323,11 @@ export function renderQuotaRecovery(elements, quotaRecovery, { doc = globalThis.
           pkgEl.className = 'quota-recovery-sub mono';
           pkgEl.textContent = cand.packageName;
           meta.appendChild(pkgEl);
+        } else if (isCert && cand.verifiedOwnedNearExpiry && !cand.verifiedOwnedExpired) {
+          const nearEl = doc.createElement('span');
+          nearEl.className = 'quota-recovery-sub';
+          nearEl.textContent = '即将到期';
+          meta.appendChild(nearEl);
         }
 
         const btn = doc.createElement('button');

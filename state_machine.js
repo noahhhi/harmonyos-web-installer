@@ -3631,6 +3631,8 @@ export class InstallerController {
       this.state.hdc = {
         ...this.state.hdc,
         status: 'error',
+        connectId: '',
+        device: null,
         error: '无线调试连接已超时或断开，请回到第 2 步重新连接。',
       };
       this._emit();
@@ -4761,11 +4763,13 @@ export class InstallerController {
                 expectedCertObjectId: verdict.expectedCertObjectId,
                 ownerUserId: verdict.ownerUserId,
                 teamId: verdict.teamId,
+                notBefore: verdict.certNotBefore,
                 notAfter: verdict.notAfter,
                 expired: verdict.expired,
                 nearExpiry: verdict.nearExpiry,
                 allowNearExpiryReissue: verdict.allowNearExpiryReissue,
                 verifiedOwnedExpired: verdict.verifiedOwnedExpired,
+                verifiedOwnedNearExpiry: verdict.verifiedOwnedNearExpiry,
               });
             }
           }
