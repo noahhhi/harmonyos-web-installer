@@ -61,6 +61,58 @@ export function generateStrongPassphrase(
 }
 
 /**
+ * Epoch-guarded coordinator for post-creation passphrase backup confirmation.
+ * Prevents stale async `credentials.store()` promises from re-displaying plaintext
+ * passphrases after lockVault, logout, wipeIdentity, controller re-init, or confirm-clear.
+ */
+export function createPassphraseBackupGuard({
+  storeCredential = maybeStoreVaultCredential,
+  isSessionStillActive = () => true,
+  onShow = () => {},
+  onClear = () => {},
+} = {}) {
+  let epoch = 0;
+
+  return {
+    currentEpoch() {
+      return epoch;
+    },
+    invalidate() {
+      epoch += 1;
+      onClear();
+      return epoch;
+    },
+    async handleCreated(pass, { generated = false, expectedEpoch = null } = {}) {
+      const clean = String(pass || '');
+      if (!clean) {
+        return { shown: false, cancelled: true, stored: false };
+      }
+      if (expectedEpoch !== null && expectedEpoch !== epoch) {
+        return { shown: false, cancelled: true, stored: false };
+      }
+      if (!isSessionStillActive()) {
+        return { shown: false, cancelled: true, stored: false };
+      }
+      const myEpoch = ++epoch;
+      let stored = false;
+      try {
+        stored = Boolean(await storeCredential(clean));
+      } catch {
+        stored = false;
+      }
+      if (epoch !== myEpoch || !isSessionStillActive()) {
+        return { shown: false, cancelled: true, stored };
+      }
+      if (generated || !stored) {
+        onShow(clean, { generated: Boolean(generated), stored });
+        return { shown: true, cancelled: false, stored };
+      }
+      return { shown: false, cancelled: false, stored };
+    },
+  };
+}
+
+/**
  * Progressively stores the local vault passphrase into the browser/OS password manager
  * via Credential Management API (`PasswordCredential`), silently ignoring unsupported environments.
  */
@@ -1920,8 +1972,9 @@ async function bootstrapApp() {
   const generatedPassphraseMap = new WeakMap();
   let backupPassphrasePlain = '';
   let backupPassphraseRevealed = false;
+  let activeBackupController = null;
 
-  function clearPassphraseBackupCard() {
+  function clearPassphraseBackupDom() {
     backupPassphrasePlain = '';
     backupPassphraseRevealed = false;
     if (dom.passphraseBackupValue) {
@@ -1969,6 +2022,22 @@ async function bootstrapApp() {
     }
   }
 
+  const passphraseBackupGuard = createPassphraseBackupGuard({
+    storeCredential: maybeStoreVaultCredential,
+    isSessionStillActive: () =>
+      Boolean(
+        controller &&
+          controller === activeBackupController &&
+          controller.vault?.isPersistentUnlocked?.()
+      ),
+    onShow: showPassphraseBackupCard,
+    onClear: clearPassphraseBackupDom,
+  });
+
+  function clearPassphraseBackupCard() {
+    passphraseBackupGuard.invalidate();
+  }
+
   dom.btnPassphraseBackupToggle?.addEventListener('click', () => {
     if (!backupPassphrasePlain || !dom.passphraseBackupValue) return;
     backupPassphraseRevealed = !backupPassphraseRevealed;
@@ -1981,10 +2050,13 @@ async function bootstrapApp() {
   });
 
   dom.btnPassphraseBackupCopy?.addEventListener('click', async () => {
-    if (!backupPassphrasePlain) return;
+    const plainSnapshot = backupPassphrasePlain;
+    const copyEpoch = passphraseBackupGuard.currentEpoch();
+    if (!plainSnapshot) return;
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(backupPassphrasePlain);
+        await navigator.clipboard.writeText(plainSnapshot);
+        if (passphraseBackupGuard.currentEpoch() !== copyEpoch) return;
         if (dom.passphraseBackupCopyStatus) {
           dom.passphraseBackupCopyStatus.textContent = '已复制';
         }
@@ -1993,6 +2065,7 @@ async function bootstrapApp() {
     } catch {
       // Fallback hint below
     }
+    if (passphraseBackupGuard.currentEpoch() !== copyEpoch || !backupPassphrasePlain) return;
     backupPassphraseRevealed = true;
     if (dom.passphraseBackupValue) {
       dom.passphraseBackupValue.textContent = backupPassphrasePlain;
@@ -2009,7 +2082,7 @@ async function bootstrapApp() {
     clearPassphraseBackupCard();
   });
 
-  async function finalizeCreatedVaultPassphrase(inputEl, pass, res) {
+  async function finalizeCreatedVaultPassphrase(inputEl, pass, res, submitEpoch, submitController) {
     const wasGenerated = Boolean(inputEl && generatedPassphraseMap.get(inputEl) === pass);
     if (inputEl) {
       generatedPassphraseMap.delete(inputEl);
@@ -2017,10 +2090,14 @@ async function bootstrapApp() {
       inputEl.value = '';
     }
     if (res?.created) {
-      const stored = await maybeStoreVaultCredential(pass);
-      if (wasGenerated || !stored) {
-        showPassphraseBackupCard(pass, { generated: wasGenerated, stored });
+      if (controller !== submitController || passphraseBackupGuard.currentEpoch() !== submitEpoch) {
+        return;
       }
+      activeBackupController = submitController;
+      await passphraseBackupGuard.handleCreated(pass, {
+        generated: wasGenerated,
+        expectedEpoch: submitEpoch,
+      });
     }
   }
 
@@ -2285,14 +2362,16 @@ async function bootstrapApp() {
   dom.installVaultForm?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!controller) return;
+    const submitController = controller;
+    const submitEpoch = passphraseBackupGuard.currentEpoch();
     const pass = dom.installVaultPassphrase?.value || '';
     if (dom.installVaultError) {
       dom.installVaultError.hidden = true;
       dom.installVaultError.textContent = '';
     }
     try {
-      const res = await controller.unlockOrEnableVault(pass);
-      await finalizeCreatedVaultPassphrase(dom.installVaultPassphrase, pass, res);
+      const res = await submitController.unlockOrEnableVault(pass);
+      await finalizeCreatedVaultPassphrase(dom.installVaultPassphrase, pass, res, submitEpoch, submitController);
       renderPassphraseStrengthHint(dom.installVaultPassphraseHint, '', { creating: false });
     } catch (err) {
       if (dom.installVaultError) {
@@ -2492,11 +2571,15 @@ async function bootstrapApp() {
   dom.authPassphraseWrap?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!controller) return;
+    const submitController = controller;
+    const submitEpoch = passphraseBackupGuard.currentEpoch();
     const pass = dom.authSavePassphrase?.value || '';
     try {
-      const res = await controller.unlockOrEnableVault(pass);
-      await finalizeCreatedVaultPassphrase(dom.authSavePassphrase, pass, res);
-      controller.setAuthPersistenceOptions({ persist: true });
+      const res = await submitController.unlockOrEnableVault(pass);
+      await finalizeCreatedVaultPassphrase(dom.authSavePassphrase, pass, res, submitEpoch, submitController);
+      if (controller === submitController) {
+        submitController.setAuthPersistenceOptions({ persist: true });
+      }
       renderPassphraseStrengthHint(dom.authSavePassphraseHint, '', { creating: false });
       if (dom.authError) {
         dom.authError.hidden = true;
@@ -2632,14 +2715,16 @@ async function bootstrapApp() {
   dom.vaultPassphraseForm?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!controller) return;
+    const submitController = controller;
+    const submitEpoch = passphraseBackupGuard.currentEpoch();
     const pass = dom.vaultPassphraseInput?.value || '';
     if (dom.vaultPassphraseError) {
       dom.vaultPassphraseError.hidden = true;
       dom.vaultPassphraseError.textContent = '';
     }
     try {
-      const res = await controller.unlockOrEnableVault(pass);
-      await finalizeCreatedVaultPassphrase(dom.vaultPassphraseInput, pass, res);
+      const res = await submitController.unlockOrEnableVault(pass);
+      await finalizeCreatedVaultPassphrase(dom.vaultPassphraseInput, pass, res, submitEpoch, submitController);
       renderPassphraseStrengthHint(dom.vaultPassphraseHint, '', { creating: false });
     } catch (err) {
       if (dom.vaultPassphraseError) {
