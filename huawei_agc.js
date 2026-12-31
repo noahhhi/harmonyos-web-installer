@@ -292,7 +292,10 @@ function parseFlexTimeMs(val) {
     if (!Number.isSafeInteger(n) || n <= 0) return null;
     return n < 100_000_000_000 ? n * 1000 : n;
   }
-  const dtMatch = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3})\d*)?)?$/.exec(s);
+  const dtMatch =
+    /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3})\d*)?(Z|[+-](\d{2}):?(\d{2}))?)?$/i.exec(
+      s
+    );
   if (dtMatch) {
     const year = Number(dtMatch[1]);
     const month = Number(dtMatch[2]);
@@ -301,11 +304,34 @@ function parseFlexTimeMs(val) {
     const min = dtMatch[5] ? Number(dtMatch[5]) : 0;
     const sec = dtMatch[6] ? Number(dtMatch[6]) : 0;
     const frac = dtMatch[7] ? Number(dtMatch[7].padEnd(3, '0')) : 0;
-    const ms = Date.UTC(year, month - 1, day, hour, min, sec, frac);
-    return Number.isFinite(ms) && ms > 0 ? ms : null;
-  }
-  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
-    const ms = Date.parse(s);
+    if (
+      month < 1 || month > 12 ||
+      day < 1 || day > 31 ||
+      hour > 23 || min > 59 || sec > 59
+    ) {
+      return null;
+    }
+    const utcBase = Date.UTC(year, month - 1, day, hour, min, sec, frac);
+    const check = new Date(utcBase);
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month - 1 ||
+      check.getUTCDate() !== day ||
+      check.getUTCHours() !== hour ||
+      check.getUTCMinutes() !== min ||
+      check.getUTCSeconds() !== sec
+    ) {
+      return null;
+    }
+    let offsetMs = 0;
+    if (dtMatch[8] && dtMatch[8].toUpperCase() !== 'Z') {
+      const tzSign = dtMatch[8].startsWith('-') ? -1 : 1;
+      const tzHour = Number(dtMatch[9]);
+      const tzMin = Number(dtMatch[10]);
+      if (tzHour > 23 || tzMin > 59) return null;
+      offsetMs = tzSign * (tzHour * 60 + tzMin) * 60_000;
+    }
+    const ms = utcBase - offsetMs;
     return Number.isFinite(ms) && ms > 0 ? ms : null;
   }
   return null;
@@ -942,11 +968,7 @@ function toCertCandidate(item, nowMs) {
   let hasUnparseableExpiry = false;
   for (const key of ['notAfter', 'expireTime', 'certExpireTime', 'endTime', 'validTime']) {
     if (item && item[key] !== undefined && item[key] !== null) {
-      const rawVal = item[key];
-      if (typeof rawVal === 'string' && rawVal.trim() === '') {
-        continue;
-      }
-      const ms = parseFlexTimeMs(rawVal);
+      const ms = parseFlexTimeMs(item[key]);
       if (ms === null) {
         hasUnparseableExpiry = true;
       } else {
@@ -965,13 +987,9 @@ function toCertCandidate(item, nowMs) {
     metadataConflict = true;
   }
   if (parsedTimes.length > 1) {
-    const firstExpired = parsedTimes[0] <= nowMs;
     const minMs = Math.min(...parsedTimes);
     const maxMs = Math.max(...parsedTimes);
-    if (
-      parsedTimes.some((t) => (t <= nowMs) !== firstExpired) ||
-      maxMs - minMs > 60_000
-    ) {
+    if (maxMs !== minMs) {
       metadataConflict = true;
     }
   }
