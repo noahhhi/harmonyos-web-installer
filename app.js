@@ -541,7 +541,7 @@ export function renderExpiryReminderUi(
   }
   if (statusEl) {
     if (isOn) {
-      statusEl.textContent = '已开启 · 到期前 3 天触发本地系统通知';
+      statusEl.textContent = '已开启 · 按实际证书有效期临期触发本地系统通知';
     } else if (errMsg) {
       statusEl.textContent = '未开启（调度失败，已自动回退关闭）';
     } else {
@@ -1834,7 +1834,7 @@ async function bootstrapApp() {
           if (dom.vaultRequiredDesc) {
             dom.vaultRequiredDesc.textContent = isLocked
               ? '本地口令保险库当前处于锁定状态，输入已保存的本地口令（可由系统密码保险箱自动填充）解锁后，即可使用同源 P-256 私钥签名与续签。'
-              : '请勿卸载！设置本地口令保存同源 P-256 私钥后，14 天到期续签时可直接原位覆盖并尽量保留应用数据与授权。不强制复杂度，可输入简短数字 PIN，也可交给系统密码保险箱记住。';
+              : '请勿卸载！设置本地口令保存同源 P-256 私钥后，调试证书到期续签时可直接原位覆盖并尽量保留应用数据与授权。不强制复杂度，可输入简短数字 PIN，也可交给系统密码保险箱记住。';
           }
           if (dom.installVaultPassphraseLabel) {
             dom.installVaultPassphraseLabel.textContent = isLocked

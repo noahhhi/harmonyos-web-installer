@@ -27,6 +27,8 @@ import {
   isProfileUsable,
 } from './vault.js';
 import { normalizeHapInspection, normalizeSignResult } from './signer_loader.js';
+import { createHdcClientManager, createHttpTcpClient } from './hdc_protocol.js';
+import { createGenericHttpAndCallbackAdapters, createHuaweiAgcClient } from './huawei_agc.js';
 
 export { normalizeAuthRegion };
 
@@ -105,7 +107,7 @@ export function formatApiError(rawCode, fallbackMessage = '', details = null) {
     SIGNING_KEY_MISSING:
       '未找到原签名私钥（P-256）：为防止触发 9568332 签名冲突，已停止续签且未自动生成新密钥。若之前启用过口令保险库请先解锁；若密钥已丢失，需手动卸载旧版后重新首次签装。',
     VAULT_REQUIRED_FOR_SIGNING:
-      '首次签名需先启用并解锁本地口令保险库（加密持久化保存 P-256 私钥），确保 14 天到期后始终可用同源密钥原位续签以尽量保留应用数据与授权。请先创建或解锁口令保险库后再继续签名。',
+      '首次签名需先启用并解锁本地口令保险库（加密持久化保存 P-256 私钥），确保调试证书到期后始终可用同源密钥原位续签以尽量保留应用数据与授权。请先创建或解锁口令保险库后再继续签名。',
     IDB_UNAVAILABLE:
       '当前浏览器环境不支持持久化 IndexedDB，无法启用可恢复口令保险库（已拒绝降级到易失内存模式）。',
     VAULT_ENABLE_IN_PROGRESS:
@@ -991,7 +993,71 @@ export function createDemoHapFile(preset = 'standard') {
 /**
  * Live HTTP transport talking strictly same-origin to sb-bridge on 127.0.0.1:41761.
  */
-export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis), baseUrl = '' } = {}) {
+export function createLiveTransport({
+  fetchFn = globalThis.fetch.bind(globalThis),
+  baseUrl = '',
+  bridgePort = null,
+} = {}) {
+  let activeSessionToken = '';
+  let useGenericTcp = false;
+  let useGenericAgc = false;
+  let hdcManager = null;
+  let agcClient = null;
+
+  function resolveBridgePort() {
+    if (Number.isInteger(bridgePort) && bridgePort >= 1 && bridgePort <= 65535) {
+      return bridgePort;
+    }
+    const raw = String(baseUrl || '').trim();
+    if (raw) {
+      try {
+        const u = new URL(raw);
+        if (u.port) {
+          const p = Number.parseInt(u.port, 10);
+          if (Number.isInteger(p) && p >= 1 && p <= 65535) return p;
+        }
+      } catch {
+        // ignore invalid baseUrl
+      }
+    }
+    if (typeof globalThis.location?.port === 'string' && globalThis.location.port) {
+      const p = Number.parseInt(globalThis.location.port, 10);
+      if (Number.isInteger(p) && p >= 1 && p <= 65535) return p;
+    }
+    return 41761;
+  }
+
+  function ensureHdcManager() {
+    if (!hdcManager) {
+      const port = resolveBridgePort();
+      const tcpClient = createHttpTcpClient({
+        fetchFn,
+        baseUrl,
+        getSessionToken: () => activeSessionToken,
+        selfPort: port,
+      });
+      hdcManager = createHdcClientManager({ tcpClient, selfPort: port });
+    }
+    return hdcManager;
+  }
+
+  function ensureAgcClient() {
+    if (!agcClient) {
+      const port = resolveBridgePort();
+      const { httpRelay, callbackBridge } = createGenericHttpAndCallbackAdapters({
+        fetchFn,
+        baseUrl,
+        getSessionToken: () => activeSessionToken,
+      });
+      agcClient = createHuaweiAgcClient({
+        httpRelay,
+        callbackBridge,
+        bridgePort: port,
+      });
+    }
+    return agcClient;
+  }
+
   async function requestJson(
     path,
     { method = 'GET', sessionToken = '', body = null, signal = undefined } = {}
@@ -1035,31 +1101,76 @@ export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis
 
   return {
     mode: 'live',
-    health: () => requestJson('/api/health'),
+    async health() {
+      const data = await requestJson('/api/health');
+      const caps = Array.isArray(data?.capabilities) ? data.capabilities : [];
+      useGenericTcp = caps.includes('net.tcp');
+      useGenericAgc = caps.includes('net.http') && caps.includes('net.callback');
+      return data;
+    },
     webBootOk: (sessionToken) =>
       requestJson('/api/web/boot-ok', { method: 'POST', sessionToken, body: {} }),
     pairRequest: () => requestJson('/api/pair/request', { method: 'POST', body: {} }),
-    pairPoll: (requestId) =>
-      requestJson(`/api/pair/poll?requestId=${encodeURIComponent(requestId)}`),
-    hdcConnect: (sessionToken, payload) =>
-      requestJson('/api/hdc/connect', { method: 'POST', sessionToken, body: payload }),
-    hdcPoll: (sessionToken, connectId) =>
-      requestJson(`/api/hdc/poll?connectId=${encodeURIComponent(connectId)}`, { sessionToken }),
-    hdcSign: (sessionToken, payload) =>
-      requestJson('/api/hdc/sign', { method: 'POST', sessionToken, body: payload }),
-    hdcCheckBundle: (sessionToken, bundleName, { signal } = {}) =>
-      requestJson('/api/hdc/check-bundle', {
+    async pairPoll(requestId) {
+      const data = await requestJson(`/api/pair/poll?requestId=${encodeURIComponent(requestId)}`);
+      if (data?.status === 'approved' && typeof data.sessionToken === 'string' && data.sessionToken) {
+        const changed = activeSessionToken && activeSessionToken !== data.sessionToken;
+        activeSessionToken = data.sessionToken;
+        if (changed) {
+          if (hdcManager) {
+            await hdcManager.closeAll().catch(() => {});
+          }
+          if (agcClient) {
+            await agcClient.authLogout(activeSessionToken).catch(() => {});
+          }
+        }
+      }
+      return data;
+    },
+    hdcConnect(sessionToken, payload) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericTcp) {
+        return ensureHdcManager().hdcConnect(sessionToken, payload);
+      }
+      return requestJson('/api/hdc/connect', { method: 'POST', sessionToken, body: payload });
+    },
+    hdcPoll(sessionToken, connectId) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericTcp) {
+        return ensureHdcManager().hdcPoll(sessionToken, connectId);
+      }
+      return requestJson(`/api/hdc/poll?connectId=${encodeURIComponent(connectId)}`, { sessionToken });
+    },
+    hdcSign(sessionToken, payload) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericTcp) {
+        return ensureHdcManager().hdcSign(sessionToken, payload);
+      }
+      return requestJson('/api/hdc/sign', { method: 'POST', sessionToken, body: payload });
+    },
+    hdcCheckBundle(sessionToken, bundleName, { signal } = {}) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericTcp) {
+        return ensureHdcManager().hdcCheckBundle(sessionToken, bundleName, { signal });
+      }
+      return requestJson('/api/hdc/check-bundle', {
         method: 'POST',
         sessionToken,
         body: { bundleName },
         signal,
-      }),
-    hdcBundleInfo: (sessionToken, bundleName, { signal } = {}) =>
-      requestJson(`/api/hdc/bundle-info?bundleName=${encodeURIComponent(bundleName)}`, {
+      });
+    },
+    hdcBundleInfo(sessionToken, bundleName, { signal } = {}) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericTcp) {
+        return ensureHdcManager().hdcBundleInfo(sessionToken, bundleName, { signal });
+      }
+      return requestJson(`/api/hdc/bundle-info?bundleName=${encodeURIComponent(bundleName)}`, {
         method: 'GET',
         sessionToken,
         signal,
-      }),
+      });
+    },
     async hdcInstall(
       sessionToken,
       {
@@ -1074,6 +1185,20 @@ export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis
         signal = undefined,
       }
     ) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericTcp) {
+        return ensureHdcManager().hdcInstall(sessionToken, {
+          signedBlob,
+          bundleName,
+          sha256,
+          filename,
+          expectedVersionCode,
+          expectedAppId,
+          expectedAppIdentifier,
+          preUpdateTimeMs,
+          signal,
+        });
+      }
       const headers = {
         'X-SB-Session': sessionToken,
         'X-SB-Bundle': bundleName,
@@ -1128,22 +1253,70 @@ export function createLiveTransport({ fetchFn = globalThis.fetch.bind(globalThis
       }
       return data;
     },
-    hdcLaunch: (sessionToken, payload, { signal } = {}) =>
-      requestJson('/api/hdc/launch', { method: 'POST', sessionToken, body: payload, signal }),
-    authStart: (sessionToken, site) =>
-      requestJson('/api/auth/start', { method: 'POST', sessionToken, body: { site } }),
-    authPoll: (sessionToken, stateId) =>
-      requestJson(`/api/auth/poll?stateId=${encodeURIComponent(stateId)}`, { sessionToken }),
-    authRefresh: (sessionToken, payload, { signal } = {}) =>
-      requestJson('/api/auth/refresh', { method: 'POST', sessionToken, body: payload, signal }),
-    authLogout: (sessionToken) =>
-      requestJson('/api/auth/logout', { method: 'POST', sessionToken, body: {} }),
-    agcProvision: (sessionToken, payload, { signal } = {}) =>
-      requestJson('/api/agc/provision', { method: 'POST', sessionToken, body: payload, signal }),
-    agcCertDelete: (sessionToken, payload, { signal } = {}) =>
-      requestJson('/api/agc/cert-delete', { method: 'POST', sessionToken, body: payload, signal }),
-    agcProfileDelete: (sessionToken, payload, { signal } = {}) =>
-      requestJson('/api/agc/profile-delete', { method: 'POST', sessionToken, body: payload, signal }),
+    hdcLaunch(sessionToken, payload, { signal } = {}) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericTcp) {
+        return ensureHdcManager().hdcLaunch(sessionToken, payload, { signal });
+      }
+      return requestJson('/api/hdc/launch', { method: 'POST', sessionToken, body: payload, signal });
+    },
+    authStart(sessionToken, site) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericAgc) {
+        return ensureAgcClient().authStart(sessionToken, site);
+      }
+      return requestJson('/api/auth/start', { method: 'POST', sessionToken, body: { site } });
+    },
+    authPoll(sessionToken, stateId) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericAgc) {
+        return ensureAgcClient().authPoll(sessionToken, stateId);
+      }
+      return requestJson(`/api/auth/poll?stateId=${encodeURIComponent(stateId)}`, { sessionToken });
+    },
+    authRefresh(sessionToken, payload, { signal } = {}) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericAgc) {
+        return ensureAgcClient().authRefresh(sessionToken, payload, { signal });
+      }
+      return requestJson('/api/auth/refresh', { method: 'POST', sessionToken, body: payload, signal });
+    },
+    authLogout(sessionToken) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericAgc) {
+        return ensureAgcClient().authLogout(sessionToken);
+      }
+      return requestJson('/api/auth/logout', { method: 'POST', sessionToken, body: {} });
+    },
+    agcProvision(sessionToken, payload, { signal } = {}) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericAgc) {
+        return ensureAgcClient().agcProvision(sessionToken, payload, { signal });
+      }
+      return requestJson('/api/agc/provision', { method: 'POST', sessionToken, body: payload, signal });
+    },
+    agcCertDelete(sessionToken, payload, { signal } = {}) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericAgc) {
+        return ensureAgcClient().agcCertDelete(sessionToken, payload, { signal });
+      }
+      return requestJson('/api/agc/cert-delete', { method: 'POST', sessionToken, body: payload, signal });
+    },
+    agcProfileDelete(sessionToken, payload, { signal } = {}) {
+      if (sessionToken) activeSessionToken = sessionToken;
+      if (useGenericAgc) {
+        return ensureAgcClient().agcProfileDelete(sessionToken, payload, { signal });
+      }
+      return requestJson('/api/agc/profile-delete', { method: 'POST', sessionToken, body: payload, signal });
+    },
+    async closeAll() {
+      if (hdcManager) {
+        await hdcManager.closeAll().catch(() => {});
+      }
+      if (agcClient) {
+        await agcClient.authLogout(activeSessionToken).catch(() => {});
+      }
+    },
   };
 }
 
@@ -5856,12 +6029,16 @@ export class InstallerController {
         error: '尚无已缓存证书或 Profile 的到期时间，完成一次签名后再开启到期提醒。',
       };
     }
+    const leadDays =
+      Number.isFinite(expiry?.warnDays) && expiry.warnDays > 0
+        ? Math.round(expiry.warnDays)
+        : REMINDER_LEAD_DAYS;
     const warnAtMs = Math.max(
       this._now() + 60_000,
-      effectiveNotAfterMs - REMINDER_LEAD_DAYS * MS_PER_DAY
+      effectiveNotAfterMs - leadDays * MS_PER_DAY
     );
     const title = '调试签名即将到期';
-    const body = '本地调试签名将在 3 天内到期，打开应用安装助手即可同源密钥续签，无需卸载。';
+    const body = `本地调试签名将在 ${leadDays} 天内到期，打开应用安装助手即可同源密钥续签，无需卸载。`;
     const res = await this.hostBridge.scheduleExpiryReminder(warnAtMs, title, body);
     const confirmed = Boolean(res?.ok === true && res?.scheduled === true);
     return {

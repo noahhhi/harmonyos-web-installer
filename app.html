@@ -88,7 +88,7 @@
     <div class="inline-callout is-warn">
       <strong id="passphrase-backup-title">请妥善保存本次新建的本地口令</strong>
       <p id="passphrase-backup-desc" class="verify-callout-text">
-        本地口令用于保护同源 P-256 签名私钥；若丢失口令，14 天到期后将无法解封同源密钥原位续签。
+        本地口令用于保护同源 P-256 签名私钥；若丢失口令，证书或 Profile 到期后将无法解封同源密钥原位续签。
       </p>
       <div class="btn-row btn-row-tight">
         <code id="passphrase-backup-value" class="mono">••••••••••••••••</code>
@@ -139,7 +139,7 @@
 
           <rect class="svg-node" x="360" y="10" width="148" height="66" rx="12"/>
           <text class="svg-node-title" x="434" y="37" text-anchor="middle">3. 同密钥续签</text>
-          <text class="svg-node-sub" x="434" y="58" text-anchor="middle">重签 14 天证书</text>
+          <text class="svg-node-sub" x="434" y="58" text-anchor="middle">重签调试证书</text>
 
           <path class="svg-connector" d="M514 43 H536 M529 37 L536 43 L529 49"/>
 
@@ -676,7 +676,7 @@
           <div id="vault-required-callout" class="inline-callout is-warn" role="status" hidden>
             <strong id="vault-required-title">首次签名需先启用并解锁本地口令保险库</strong>
             <p id="vault-required-desc" class="verify-callout-text">
-              为确保 14 天到期后始终可用同源 P-256 私钥原位续签（无需卸载即可保留应用数据与授权），首次签名前请先设置一个本地口令（或解锁已有保险库）。不强制复杂度，可输入简短数字 PIN，也可交给系统密码保险箱记住。
+              为确保调试证书或 Profile 到期后始终可用同源 P-256 私钥原位续签（无需卸载即可保留应用数据与授权），首次签名前请先设置一个本地口令（或解锁已有保险库）。不强制复杂度，可输入简短数字 PIN，也可交给系统密码保险箱记住。
             </p>
             <form id="install-vault-form" class="form-stack" novalidate>
               <input
@@ -921,7 +921,7 @@
               <input id="chk-expiry-reminder" type="checkbox">
               <span><strong>到期前系统提醒</strong></span>
             </label>
-            <p class="toggle-desc">在有效截止日期（<code>min(证书, Profile)</code>）前 3 天触发本地通知，仅提醒不后台签名。</p>
+            <p class="toggle-desc">按实际证书与 Profile 较早到期日（<code>min(证书, Profile)</code>）自动计算临期提醒（短期证书提前 3 天、长期实名证书提前 14 天），仅提醒不后台签名。</p>
             <p id="expiry-reminder-status" class="toggle-status">默认关闭</p>
             <div id="expiry-reminder-error" class="inline-error" role="alert" hidden></div>
           </div>
