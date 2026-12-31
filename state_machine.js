@@ -423,6 +423,7 @@ export function createHostBridgeAdapter(hostObj = null) {
       const res = await invoke('scanPorts');
       return {
         ok: Boolean(res.ok),
+        readable: typeof res.readable === 'boolean' ? res.readable : null,
         ports: normalizePortArray(res.ports),
         elapsedMs: Number.isFinite(res.elapsedMs) ? res.elapsedMs : 0,
         error: res.ok ? '' : String(res.error || 'SCAN_FAILED'),

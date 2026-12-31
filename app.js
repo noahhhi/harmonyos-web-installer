@@ -2306,7 +2306,9 @@ async function bootstrapApp() {
       dom.wirelessScanStatus.textContent =
         res.error === 'UNAVAILABLE'
           ? '当前普通浏览器不支持本机端口探测，请手动输入「无线调试」页面显示的 5 位端口号。'
-          : '未探测到活跃无线调试端口，请确认已开启「无线调试」开关或手动输入 5 位端口。';
+          : res.readable === false
+            ? '当前系统限制自动读取端口列表，请点击左侧「打开无线调试设置」查看 5 位端口号后手动填入。'
+            : '未探测到活跃无线调试端口，请确认已开启「无线调试」开关或手动输入 5 位端口。';
     }
   });
 
