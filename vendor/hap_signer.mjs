@@ -611,7 +611,9 @@ async function inflate(file, entry) {
   return out
 }
 
-const HAP_MAGIC = enc('<hap sign block>')
+const HAP_MAGIC_V3 = enc('<hap sign block>')
+const HAP_MAGIC_V2 = enc('HAP Sig Block 42')
+const PROP = 0x20000003, PROFILE = 0x20000002, SIGNATURE = 0x20000000, CODE = 0x30000001
 const ZIP_MAX = 0xffffffff
 function zip64Fields(extra, values) {
   let p = 0
@@ -640,7 +642,7 @@ async function directory(file) {
   for (; i >= 0; i--) {
     if (tail[i] === 80 && u32(tail, i) === 0x06054b50 && i + 22 + u16(tail, i + 20) === length) break
   }
-  check(i >= 0, 'ZIP EOCD not found')
+  check(i >= 0, 'Invalid or incomplete ZIP. Download the complete .hap file again.')
   const end = tail.slice(i)
   const eocdOffset = file.size - end.length
   check(!u32(end, 4) && u16(end, 8) === u16(end, 10), 'Multi-disk ZIP unsupported')
@@ -650,6 +652,7 @@ async function directory(file) {
   if (zip64) {
     check(u32(locator, 4) === 0 && u32(locator, 16) === 1, 'Multi-disk ZIP64 unsupported')
     boundary = u64(locator, 8)
+    check(boundary <= eocdOffset - 20 - 56, 'Invalid ZIP64 directory offset')
     const record = await read(file, boundary, 56)
     check(u32(record, 0) === 0x06064b50 && u64(record, 4) >= 44 &&
       boundary + 12 + u64(record, 4) === eocdOffset - 20 && !u64(record, 16) &&
@@ -662,14 +665,34 @@ async function directory(file) {
     size <= 32 * MIB, 'Invalid or oversized ZIP directory')
   return { end, offset, cd: await read(file, offset, size), count, zip64 }
 }
-async function parseZip(file, signed = false) {
+// Only the gap after the last complete local record can contain a signature.
+// Check its envelope without loading potentially large old certificates or
+// trees. Structural presence says nothing about the old signer's identity.
+async function readSigningBlock(file, start, offset) {
+  const size = offset - start
+  if (!size) return null
+  const invalid = 'Invalid HAP signing block. Download the complete .hap file again.'
+  check(size >= 32 && size <= 0x7ffffff7, invalid)
+  const footer = await read(file, offset - 32, 32)
+  const count = u32(footer, 0), magic = footer.subarray(12, 28), version = u32(footer, 28)
+  check((version === 3 && equal(magic, HAP_MAGIC_V3)) || (version === 2 && equal(magic, HAP_MAGIC_V2)), invalid)
+  check(dv(footer).getBigUint64(4, true) === BigInt(size) && count > 0 && count <= 1024 &&
+    count * 12 <= size - 32, invalid)
+  const table = await read(file, start, count * 12)
+  const parts = new Map()
+  let cursor = table.length
+  for (let p = 0; p < table.length; p += 12) {
+    const type = u32(table, p), length = u32(table, p + 4)
+    check(!parts.has(type) && length && u32(table, p + 8) === cursor && cursor + length <= size - 32, invalid)
+    parts.set(type, { offset: cursor, length })
+    cursor += length
+  }
+  check(cursor === size - 32 && parts.has(SIGNATURE), invalid)
+  return { start, size, version, parts }
+}
+async function parseZip(file) {
   const dir = await directory(file)
   const { cd, offset, count } = dir
-  if (!signed && offset >= 32) {
-    const footer = await read(file, offset - 32, 32)
-    check(!equal(footer.subarray(12, 28), HAP_MAGIC) && decMagic(footer) !== 'HAP Sig Block 42',
-      'Expected unsigned HAP')
-  }
   const entries = [], names = new Set()
   let p = 0
   for (let n = 0; n < count; n++) {
@@ -677,11 +700,14 @@ async function parseZip(file, signed = false) {
     const header = cd.subarray(p, p + 46)
     const nl = u16(header, 28), xl = u16(header, 30), cl = u16(header, 32)
     const flags = u16(header, 8), method = u16(header, 10)
-    check(!(flags & ~0x80e) && (method === 0 || method === 8) && u16(header, 34) === 0,
-      'Unsupported ZIP flags or method')
+    check(!(flags & 0x2041), 'Encrypted ZIP. Select an unencrypted .hap file.')
+    check(!(flags & ~0x80e) && u16(header, 34) === 0, 'Unsupported ZIP flags or multi-disk archive')
+    check(method === 0 || method === 8, 'Unsupported ZIP compression. Use STORE or DEFLATE.')
     p += 46
     check(nl && p + nl + xl + cl <= cd.length, 'Truncated ZIP entry')
-    const nameBytes = cd.subarray(p, p + nl), name = dec(nameBytes)
+    const nameBytes = cd.subarray(p, p + nl)
+    let name
+    try { name = dec(nameBytes) } catch { throw new Error('Invalid ZIP entry name. Use UTF-8 file names.') }
     check(!names.has(name) && !/[\\\x00]/.test(name) && !name.startsWith('/') &&
       !name.split('/').some(x => x === '..' || x === '.'), 'Duplicate or unsafe ZIP path')
     names.add(name)
@@ -700,9 +726,13 @@ async function parseZip(file, signed = false) {
   const ordered = entries.slice().sort((a, b) => a.offset - b.offset)
   for (let i = 0; i < ordered.length; i++) {
     const e = ordered[i], next = ordered[i + 1]?.offset ?? offset
+    check(e.offset + 30 <= next && next <= offset, 'Invalid ZIP entry offset or overlapping headers')
     const local = await read(file, e.offset, 30)
+    check(!(u16(local, 6) & 0x2041), 'Encrypted ZIP. Select an unencrypted .hap file.')
     check(u32(local, 0) === 0x04034b50 && u16(local, 6) === e.flags && u16(local, 8) === e.method &&
       u16(local, 26) === e.nameBytes.length, 'Local ZIP header mismatch')
+    check(e.offset + 30 + e.nameBytes.length + u16(local, 28) + e.compressed <= next,
+      'Truncated or overlapping ZIP entry')
     const data = await read(file, e.offset + 30, e.nameBytes.length + u16(local, 28))
     check(equal(data.subarray(0, e.nameBytes.length), e.nameBytes), 'Local ZIP name mismatch')
     e.dataOffset = e.offset + 30 + data.length
@@ -727,10 +757,7 @@ async function parseZip(file, signed = false) {
     check(end <= next, 'Overlapping ZIP entries')
     e.end = end
   }
-  return { ...dir, entries, dataEnd: ordered.at(-1).end }
-}
-function decMagic(footer) {
-  return String.fromCharCode(...footer.subarray(12, 28))
+  return { ...dir, entries, signing: await readSigningBlock(file, ordered.at(-1).end, offset) }
 }
 async function entryData(file, e, limit) {
   check(e.size <= limit && e.compressed <= limit, 'ZIP entry exceeds size limit')
@@ -751,34 +778,56 @@ async function metadata(file, entries) {
   async function json(name) {
     const e = entries.find(entry => entry.name === name)
     if (!e) return {}
-    const data = await entryData(file, e, 4 * MIB)
-    try { return JSON.parse(dec(data)) } catch { throw new Error('Invalid ' + name) }
+    let value
+    try {
+      value = JSON.parse(dec(await entryData(file, e, 4 * MIB)))
+    } catch (error) {
+      throw new Error('Invalid ' + name + '. Check the ZIP data and JSON format (4 MiB limit).', { cause: error })
+    }
+    check(value && typeof value === 'object' && !Array.isArray(value), 'Invalid ' + name + ' object')
+    return value
   }
-  const { app, module } = await json('module.json')
+  const stage = entries.some(e => e.name === 'module.json')
+  const fa = !stage && entries.some(e => e.name === 'config.json')
+  check(!entries.some(e => /\.hap$/i.test(e.name) && (!e.name.includes('/') || !(stage || fa))),
+    'This .app bundle contains HAPs. Extract and select a single .hap file.')
+  const hnpError = 'HNP packages require native signing. Use the HarmonyOS SDK to sign this HAP.'
+  check(!entries.some(e => /^(?:hnp\/.*|[^/]+)\.hnp$/i.test(e.name) ||
+    (!(stage || fa) && e.name === 'hnp.json')), hnpError)
+  check(stage || fa, 'Missing module.json or config.json. Select a HarmonyOS .hap file.')
+  const manifest = stage ? 'module.json' : 'config.json'
+  const { app, module } = await json(manifest)
   const { summary } = await json('pack.info')
   const bundleName = app?.bundleName ?? summary?.app?.bundleName
-  const moduleName = module?.name ?? summary?.modules?.[0]?.distro?.moduleName
-  check(module && typeof bundleName === 'string' && bundleName && typeof moduleName === 'string' &&
-    moduleName && (!summary?.app?.bundleName || summary.app.bundleName === bundleName), 'Invalid HAP manifest')
-  check(!module.hnpPackages?.length && app?.bundleType !== 'appPlugin', 'HNP and plugin signing unsupported')
-  const permissions = module.requestPermissions ?? []
-  check(Array.isArray(permissions), 'Invalid permissions')
+  const moduleName = (fa ? module?.distro?.moduleName : undefined) ?? module?.name ??
+    summary?.modules?.[0]?.distro?.moduleName
+  check(module && typeof module === 'object' && !Array.isArray(module) &&
+    typeof bundleName === 'string' && bundleName.trim() && typeof moduleName === 'string' && moduleName.trim(),
+    'Missing bundle or module name in ' + manifest)
+  check(!summary?.app?.bundleName || summary.app.bundleName === bundleName,
+    'Bundle names in ' + manifest + ' and pack.info do not match')
+  check(module.hnpPackages === undefined || (Array.isArray(module.hnpPackages) && !module.hnpPackages.length), hnpError)
+  check(app?.bundleType !== 'appPlugin', 'App plugins require plugin signing with the HarmonyOS SDK.')
+  const permissions = (fa ? module.reqPermissions : undefined) ?? module.requestPermissions ?? []
+  check(Array.isArray(permissions), 'Invalid permissions array in ' + manifest)
   const requestPermissions = [...new Set(permissions.map(x => typeof x === 'string' ? x : x?.name))]
-  check(stringList(requestPermissions), 'Malformed permission name')
+  check(stringList(requestPermissions) && requestPermissions.every(x => x.trim() === x),
+    'Invalid permission name in ' + manifest)
   const abiList = [...new Set(entries.map(e => /^libs\/([^/]+)\/.+\.so$/.exec(e.name)?.[1]).filter(Boolean))].sort()
-  return { bundleName, moduleName, versionName: app?.versionName ?? summary?.app?.version?.name,
-    versionCode: app?.versionCode ?? summary?.app?.version?.code, abiList, requestPermissions,
+  return { bundleName, moduleName, versionName: app?.versionName ?? app?.version?.name ?? summary?.app?.version?.name,
+    versionCode: app?.versionCode ?? app?.version?.code ?? summary?.app?.version?.code, abiList, requestPermissions,
     requiredAcls: requestPermissions.filter(x => ACLS.has(x)) }
 }
 export async function inspectUnsignedHap(hapInput) {
   const file = source(hapInput)
-  const { entries } = await parseZip(file)
-  return { ...await metadata(file, entries), sha256Hex: await fileHash(file), size: file.size }
+  const { entries, signing } = await parseZip(file)
+  return { ...await metadata(file, entries), sha256Hex: await fileHash(file), size: file.size,
+    wasPreviouslySigned: signing !== null }
 }
 
 const native = e => !e.name.endsWith('/') && (e.name.startsWith('libs/') || e.name.endsWith('.an'))
 const runnable = e => !e.method && (e.name.endsWith('.abc') || e.name.endsWith('.an') || e.name.startsWith('libs/'))
-const rank = e => e.method ? 3 : runnable(e) ? 0 : e.name === '.pages.info' ? 1 : 2
+const rank = e => e.method ? 2 : runnable(e) ? 0 : 1
 
 async function markPages(file, e, map) {
   function mark(start, size, mask) {
@@ -849,31 +898,43 @@ function headers(e) {
   ]
 }
 async function layout(file, zip) {
+  // A prior bitmap describes absolute positions in the old file. Discard it
+  // and any all-zero SDK alignment padding before calculating new positions.
   const entries = zip.entries.filter(e => e.name !== '.pages.info')
+  if (zip.signing) {
+    for (const e of entries) {
+      if (!e.extra.some(Boolean)) e.extra = empty
+      if (!e.localExtra.some(Boolean)) e.localExtra = empty
+    }
+  }
   entries.sort((a, b) => rank(a) - rank(b) || compareStrings(a.name, b.name))
   const first = entries.findIndex(e => !runnable(e))
   check(first >= 0, 'HAP must contain a manifest')
   let offset = 0
   for (let i = 0; i < first; i++) offset = position(entries[i], offset, PAGE)
-  // The SDK creates a Java BitSet using the first resource offset before
-  // inserting the map. Its serialized capacity is rounded up to 64 bits.
-  position(entries[first], offset, PAGE)
-  const map = new U8(aligned(entries[first].outputData / PAGE * 4, 64) / 8)
-  let hasMap = false
-  for (let i = 0; i < first; i++) if (await markPages(file, entries[i], map)) hasMap = true
   let pageInfo = null
-  if (hasMap) {
-    const entry = bitmapEntry(map)
-    offset = position(entry, offset, PAGE)
-    entries.splice(first, 0, entry)
-    pageInfo = { offset: entry.outputData, bits: entry.outputData / PAGE * 4 }
-    check(pageInfo.bits <= map.length * 8, 'Bitmap capacity exceeded')
+  if (first) {
+    // The SDK creates a Java BitSet using the first resource offset before
+    // inserting the map. Its serialized capacity is rounded up to 64 bits.
+    position(entries[first], offset, PAGE)
+    const map = new U8(aligned(entries[first].outputData / PAGE * 4, 64) / 8)
+    let hasMap = false
+    for (let i = 0; i < first; i++) if (await markPages(file, entries[i], map)) hasMap = true
+    if (hasMap) {
+      const entry = bitmapEntry(map)
+      offset = position(entry, offset, PAGE)
+      entries.splice(first, 0, entry)
+      pageInfo = { offset: entry.outputData, bits: entry.outputData / PAGE * 4 }
+      check(pageInfo.bits <= map.length * 8, 'Bitmap capacity exceeded')
+    }
   }
-  const resource = first + Number(hasMap)
+  const resource = pageInfo ? first + 1 : first
   for (let i = resource; i < entries.length; i++) {
     offset = position(entries[i], offset, i === resource ? PAGE : entries[i].method ? 1 : 4)
   }
-  const dataSize = entries[resource].outputOffset ? entries[resource].outputData : 0
+  // DEFLATE entries (including .abc) are resources. With no stored runnable
+  // prefix the SDK signs zero code bytes, excluding even the first ZIP header.
+  const dataSize = first ? entries[resource].outputData : 0
   const parts = [], directoryParts = []
   let cdSize = 0
   for (const e of entries) {
@@ -915,6 +976,7 @@ async function pageHashes(file, offset, size) {
   return leaves
 }
 async function merkle(leaves) {
+  if (!leaves.length) return { root: new U8(32), tree: empty }
   const levels = []
   let hashes = leaves
   while (hashes.length > 32) {
@@ -923,7 +985,7 @@ async function merkle(leaves) {
     levels.unshift(level)
     hashes = await pageHashes(source(level), 0, level.length)
   }
-  return { root: hashes.length ? hashes : new U8(32), tree: join(...levels) }
+  return { root: hashes, tree: join(...levels) }
 }
 async function fsDigest(root, size, treeOffset, pageInfo) {
   const descriptor = new U8(256)
@@ -971,6 +1033,8 @@ async function signInfo(keys, size, { root, tree }, treeOffset = 0, pageInfo = n
 }
 async function nativeSegment(zip, leaves, keys, stats) {
   const { libs, content } = zip
+  // NativeLibInfoSegment is mandatory even when the native flag is clear.
+  if (!libs.length) return words(0x0ed2e720, 12, 0)
   const names = libs.map(e => e.nameBytes)
   let namePos = 12 + 16 * libs.length
   let infoPos = aligned(namePos + names.reduce((s, n) => s + n.length, 0), 4)
@@ -1001,7 +1065,6 @@ async function nativeSegment(zip, leaves, keys, stats) {
   return join(header, ...infos)
 }
 const CODE_MAGIC = words(0x5389fccd, 0xe046c8c6)
-const PROP = 0x20000003, PROFILE = 0x20000002, SIGNATURE = 0x20000000, CODE = 0x30000001
 async function codeProperty(zip, keys, stats) {
   const codeOffset = zip.content.size + 3 * 12 + 12
   const treeOffset = aligned(codeOffset + 68, PAGE)
@@ -1046,7 +1109,7 @@ function signatureBlock(property, profile, signature) {
     table.set(words(type, data.length, offset), i * 12)
     offset += data.length
   }
-  return join(table, property, profile, signature, words(3, offset + 32, 0), HAP_MAGIC, words(3))
+  return join(table, property, profile, signature, words(3, offset + 32, 0), HAP_MAGIC_V3, words(3))
 }
 async function checkProfile(profile, manifest, leaf, nowSec) {
   const result = await parseAndVerifyProfile(profile, { expectedBundleName: manifest.bundleName,
@@ -1114,23 +1177,17 @@ export async function verifySignedHapLocal(signedInput) {
   try {
     const nowSec = currentSec()
     const file = source(signedInput)
-    const zip = await parseZip(file, true)
+    const zip = await parseZip(file)
     check(!zip.zip64, 'Expected v3 ZIP32 directory')
-    const footer = await read(file, zip.offset - 32, 32)
-    check(u32(footer, 0) === 3 && equal(footer.subarray(12, 28), HAP_MAGIC) &&
-      u32(footer, 28) === 3, 'Invalid HAP v3 footer')
-    const size = u64(footer, 4), start = zip.offset - size
-    check(size >= 68 && size <= 64 * MIB && start === zip.dataEnd, 'Invalid HAP signing block offset')
+    check(zip.signing?.version === 3 && zip.signing.parts.size === 3, 'Invalid HAP v3 footer')
+    const { size, start, parts } = zip.signing
+    check(size <= 64 * MIB, 'Oversized HAP signing block')
     const block = await read(file, start, size - 32)
-    let cursor = 36
     const [property, profile, signature] = [PROP, PROFILE, SIGNATURE].map((type, i) => {
-      const p = i * 12, n = u32(block, p + 4)
-      check(u32(block, p) === type && u32(block, p + 8) === cursor && n && cursor + n <= block.length,
-        'Invalid HAP sub-block')
-      cursor += n
-      return block.subarray(cursor - n, cursor)
+      check(u32(block, i * 12) === type, 'Invalid HAP sub-block')
+      const { offset, length } = parts.get(type)
+      return block.subarray(offset, offset + length)
     })
-    check(cursor === block.length, 'Trailing HAP signature data')
     checkCodeBlock(property, start)
     const { body, certs } = await verifyCms(signature, nowSec)
     put32(zip.end, 16, start)

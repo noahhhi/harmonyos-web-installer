@@ -102,16 +102,38 @@ const DEFAULT_VAULT_PREFERENCES = Object.freeze({
 });
 
 const PBKDF2_ITERATIONS = 210_000;
-const MIN_PASSPHRASE_LENGTH = 10;
-const MIN_PASSPHRASE_WORDS = 4;
+const RECOMMENDED_PASSPHRASE_LENGTH = 8;
 const MASTER_CHECK_TEXT = 'shellbroker-vault-v2-check';
 const AAD_PREFIX = 'sb-vault:v2:';
 
+export function assessPassphraseStrength(passphrase) {
+  const trimmed = String(passphrase || '').trim();
+  if (trimmed.length === 0) {
+    return {
+      ok: false,
+      strong: false,
+      level: 'empty',
+      hint: '请输入本地口令',
+    };
+  }
+  if (trimmed.length < RECOMMENDED_PASSPHRASE_LENGTH) {
+    return {
+      ok: true,
+      strong: false,
+      level: 'weak',
+      hint: '提示：口令偏短（建议 8 位以上字母或数字，或交由密码管理器生成），不强制修改',
+    };
+  }
+  return {
+    ok: true,
+    strong: true,
+    level: 'good',
+    hint: '口令强度良好 · 提交后可由密码管理器记住',
+  };
+}
+
 export function isStrongVaultPassphrase(passphrase) {
-  const clean = String(passphrase || '').trim();
-  if (clean.length >= MIN_PASSPHRASE_LENGTH) return true;
-  const words = clean.split(/\s+/).filter(Boolean);
-  return words.length >= MIN_PASSPHRASE_WORDS && clean.length >= 7;
+  return assessPassphraseStrength(passphrase).strong;
 }
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -1248,10 +1270,11 @@ export class PrivacyVault {
       if (existing) {
         delegateToUnlock = true;
       } else {
-        if (!isStrongVaultPassphrase(clean)) {
-          throw new Error(
-            '口令强度不足：此口令直接保护你的调试签名私钥，请设置至少 10 位字符（或 4 个以上词组）以防离线猜解'
-          );
+        const strength = assessPassphraseStrength(clean);
+        if (!strength.ok) {
+          const err = new Error('请输入本地口令（不能为空或纯空格）');
+          err.code = 'EMPTY_PASSPHRASE';
+          throw err;
         }
 
         const startEpoch = this._vaultEpoch;
@@ -1551,6 +1574,7 @@ export class PrivacyVault {
         return {
           unlocked: true,
           created: true,
+          passphraseWeakWarning: !strength.strong,
           migratedSigningKey,
           migratedHdcKey,
           rotatedSessionKeys: rotatedSessionKeys || (hadSessionKeys && migratedIds.size === 0),
@@ -1587,8 +1611,10 @@ export class PrivacyVault {
       throw err;
     }
     const clean = String(passphrase || '');
-    if (!clean) {
-      throw new Error('请输入本地保险箱解锁口令');
+    if (!clean.trim()) {
+      const err = new Error('请输入本地口令（不能为空或纯空格）');
+      err.code = 'EMPTY_PASSPHRASE';
+      throw err;
     }
     const startEpoch = this._vaultEpoch;
     const header = await this._idbGet(STORE_META, META_ID_VAULT);

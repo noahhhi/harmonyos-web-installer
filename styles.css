@@ -1076,6 +1076,34 @@ code {
   outline-offset: 1px;
 }
 
+.field-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--rosepine-muted);
+}
+
+.field-hint.is-warn {
+  color: var(--rosepine-warn);
+}
+
+.field-hint.is-good {
+  color: var(--rosepine-good);
+}
+
+.hap-resign-badge {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: var(--rosepine-radius-control);
+  background: color-mix(in srgb, var(--rosepine-accent-soft) 72%, var(--rosepine-surface));
+  border: 1px solid color-mix(in srgb, var(--rosepine-accent) 40%, var(--rosepine-border));
+  color: var(--rosepine-accent);
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
 .inline-fieldset {
   margin: 0;
   padding: 0;

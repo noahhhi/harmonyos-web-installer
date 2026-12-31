@@ -58,6 +58,7 @@ export function normalizeHapInspection(raw, fallbackFile = null) {
   const aclsRaw =
     raw?.requiredAcls ?? raw?.acls ?? raw?.restrictedPermissions ?? raw?.requestPermissions ?? [];
   const requiredAcls = Array.isArray(aclsRaw) ? aclsRaw.filter(Boolean) : [];
+  const wasPreviouslySigned = Boolean(raw?.wasPreviouslySigned ?? raw?.isSigned);
   return {
     filename: raw?.filename || fallbackFile?.name || 'app-unsigned.hap',
     bundleName: String(raw?.bundleName || raw?.bundle || ''),
@@ -70,7 +71,8 @@ export function normalizeHapInspection(raw, fallbackFile = null) {
     requiredAcls,
     size,
     sha256: String(raw?.sha256Hex || raw?.sha256 || raw?.digestSha256 || ''),
-    isSigned: Boolean(raw?.isSigned),
+    isSigned: Boolean(raw?.isSigned ?? wasPreviouslySigned),
+    wasPreviouslySigned,
   };
 }
 
@@ -129,10 +131,13 @@ export function createDemoSigner(cryptoObj = globalThis.crypto) {
       if (file && file.__demoMeta) {
         const meta = file.__demoMeta;
         const sha256 = meta.sha256 || (await sha256OfBlobOrBytes(file, cryptoObj));
+        const wasPreviouslySigned = Boolean(meta.wasPreviouslySigned ?? meta.isSigned);
         return {
           ...meta,
           size: meta.size || file.size,
           sha256,
+          isSigned: Boolean(meta.isSigned ?? wasPreviouslySigned),
+          wasPreviouslySigned,
         };
       }
       const sha256 = await sha256OfBlobOrBytes(file, cryptoObj);
@@ -162,6 +167,7 @@ export function createDemoSigner(cryptoObj = globalThis.crypto) {
         size: file?.size || 20_971_520,
         sha256,
         isSigned: false,
+        wasPreviouslySigned: false,
       };
     },
 

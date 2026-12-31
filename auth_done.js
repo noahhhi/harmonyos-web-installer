@@ -46,7 +46,7 @@ export function notifyAuthDone({
   function applyOutcomeUi() {
     if (statusKind === 'error') {
       if (doc && typeof doc.title === 'string') {
-        doc.title = '授权回传失败 · HarmonyOS 无线调试控制台';
+        doc.title = '授权回传失败 · HarmonyOS 应用安装助手';
       }
       if (titleEl) titleEl.textContent = '华为账号授权未完成';
       if (leadEl) {
@@ -62,7 +62,7 @@ export function notifyAuthDone({
 
     if (statusKind === 'ok') {
       if (doc && typeof doc.title === 'string') {
-        doc.title = '授权已完成 · HarmonyOS 无线调试控制台';
+        doc.title = '授权已完成 · HarmonyOS 应用安装助手';
       }
       if (titleEl) titleEl.textContent = '华为账号授权已完成';
       if (leadEl) leadEl.textContent = '请返回安装台标签页继续操作（可直接关闭此页）。';

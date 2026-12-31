@@ -156,6 +156,70 @@ export function formatApiError(rawCode, fallbackMessage = '', details = null) {
   };
 }
 
+/**
+ * Translates raw English HAP / ZIP inspection errors from `inspectUnsignedHap`
+ * into clear, actionable Chinese messages for users.
+ */
+export function formatHapInspectError(err, filename = '') {
+  const rawMsg = (err instanceof Error ? err.message : String(err || '')).trim();
+  const cleanName = String(filename || '').trim();
+  const lowerName = cleanName.toLowerCase();
+  const dotIdx = lowerName.lastIndexOf('.');
+  const ext = dotIdx > 0 && dotIdx < lowerName.length - 1 ? lowerName.slice(dotIdx + 1) : '';
+
+  if (rawMsg && /[\u4e00-\u9fff]/.test(rawMsg)) {
+    return rawMsg;
+  }
+
+  if (lowerName.endsWith('.app') || /app\s*pack|multi[-\s]?hap|\.app\b/i.test(rawMsg)) {
+    return '你选择的是 .app 多包合集（App Pack），暂不支持直接签名；请先解压提取其中的单个 .hap 安装包后再选择。';
+  }
+
+  if (/hnp|appplugin|plugin signing/i.test(rawMsg)) {
+    return '暂不支持包含 HNP 原生包或 appPlugin 插件的 .hap 安装包进行浏览器端签名。';
+  }
+
+  if (/expected unsigned hap|already signed/i.test(rawMsg)) {
+    return '检测到该 .hap 已包含旧签名且当前签名模块不支持自动剥离；请刷新页面加载最新签名器，或改选未签名 .hap 文件。';
+  }
+
+  if (
+    /invalid hap manifest|invalid module\.json|invalid pack\.info|invalid permissions|malformed permission/i.test(
+      rawMsg
+    )
+  ) {
+    return '无法读取 .hap 应用清单（缺少或损坏的 module.json / pack.info）：请确认所选为标准 HarmonyOS Stage 模型 .hap 文件，而非 .app 多包合集或普通压缩包。';
+  }
+
+  if (/multi-disk|unsupported zip flags or method/i.test(rawMsg)) {
+    return '不支持该 .hap 的 ZIP 压缩方式（分卷、加密或非常规压缩算法），请使用标准未加密 .hap 安装包。';
+  }
+
+  if (/exceeds size limit|zip32 output limit|too large/i.test(rawMsg)) {
+    return '该 .hap 安装包或内部条目体积超出浏览器本地签名上限，无法继续处理。';
+  }
+
+  const isZipStructErr =
+    /zip eocd not found|invalid or oversized zip|central directory|truncated zip|local zip|overlapping zip|duplicate or unsafe zip|trailing zip|zip64|zip descriptor|deflate|huffman|inflat|crc mismatch|stored entry/i.test(
+      rawMsg
+    );
+
+  if (isZipStructErr) {
+    if (ext && ext !== 'hap' && ext !== 'zip') {
+      return `不支持的文件格式（.${ext}）：仅支持 HarmonyOS .hap 安装包，请重新选择后缀为 .hap 的文件。`;
+    }
+    return '安装包文件损坏或不完整（非有效 ZIP/.hap 压缩结构），请确认文件完整下载或重新构建 .hap 后再试。';
+  }
+
+  if (ext && ext !== 'hap') {
+    return `不支持的文件格式（.${ext}）：请选择有效的 HarmonyOS .hap 安装包文件。`;
+  }
+
+  return rawMsg
+    ? `解析 .hap 安装包失败：请确认文件完整且为受支持的 HarmonyOS .hap 安装包（${rawMsg}）。`
+    : '解析 .hap 安装包失败，请确认所选为有效的 .hap 安装包。';
+}
+
 function parseOptionalBool(val) {
   if (typeof val === 'boolean') return val;
   if (val === 'true' || val === '1' || val === 1) return true;
@@ -2193,13 +2257,17 @@ export class InstallerController {
     } else if (res.created && res.migratedSigningKey) {
       this.setNotice(
         'good',
-        '已启用口令保险库并无损迁移当前 P-256 签名私钥与缓存（同源 appId 不变，原地续签保留应用数据）。'
+        res.passphraseWeakWarning
+          ? '已启用本地口令保险库并无损迁移当前 P-256 签名私钥与缓存（提示：口令偏短，可交由系统密码保险箱保管）。'
+          : '已启用口令保险库并无损迁移当前 P-256 签名私钥与缓存（同源 appId 不变，原地续签保留应用数据）。'
       );
     } else {
       this.setNotice(
         'good',
         res.created
-          ? '已启用口令保护的持久化保险箱（PBKDF2-SHA256 + AES-256-GCM 封装私钥与缓存，IndexedDB 无裸密钥句柄）。'
+          ? res.passphraseWeakWarning
+            ? '已启用本地口令保险库（PBKDF2-SHA256 + AES-256-GCM 封装私钥与缓存；提示：当前口令偏短，可交由系统密码保险箱记住）。'
+            : '已启用口令保护的持久化保险箱（PBKDF2-SHA256 + AES-256-GCM 封装私钥与缓存，IndexedDB 无裸密钥句柄）。'
           : '本地保险箱已解锁：已解封不可导出私钥与缓存 Profile。'
       );
     }
@@ -3388,7 +3456,7 @@ export class InstallerController {
   }
 
   async selectHap(file) {
-    if (!file) throw new Error('请选择一个未签名的 .hap 文件');
+    if (!file) throw new Error('请选择一个 .hap 安装包文件');
     this._selectedFile = file;
     this._signedBlob = null;
     this.state.quotaRecovery = null;
@@ -3416,7 +3484,10 @@ export class InstallerController {
       if (!hap.bundleName) {
         throw new Error('未能从该 .hap 中解析到合法的 bundleName');
       }
-      this.state.install.hap = hap;
+      this.state.install.hap = {
+        ...hap,
+        wasPreviouslySigned: Boolean(hap.wasPreviouslySigned),
+      };
 
       if (this.state.hdc.device) {
         this.state.install.abiCheck = checkAbiCompatibility(
@@ -3441,15 +3512,19 @@ export class InstallerController {
       this.state.install.status = 'ready_to_sign';
       this.state.install.signProgress = { percent: 0, phase: '' };
       this._emit();
-      return hap;
+      return this.state.install.hap;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatHapInspectError(err, file?.name || '');
       this.state.install.status = 'error';
       this.state.install.signProgress = { percent: 0, phase: '' };
       this.state.install.error = msg;
       this.state.install.errorCode = String(err?.code || err?.data?.code || '');
       this._emit();
-      throw err;
+      const wrapped = err instanceof Error && err.message === msg ? err : new Error(msg);
+      if (err && typeof err === 'object' && err.code && !wrapped.code) {
+        wrapped.code = err.code;
+      }
+      throw wrapped;
     }
   }
 
@@ -5365,7 +5440,12 @@ export class InstallerController {
         this._emit();
         throw err;
       }
-      const rawInspected = await this.signer.inspectUnsignedHap(snapshottedHapFile);
+      let rawInspected;
+      try {
+        rawInspected = await this.signer.inspectUnsignedHap(snapshottedHapFile);
+      } catch (inspectErr) {
+        throw new Error(formatHapInspectError(inspectErr, snapshottedHapFile?.name || ''));
+      }
       this._assertPipelineActive(guard, 'rescue-after-hap-inspect');
       const inspectedHap = normalizeHapInspection(rawInspected, snapshottedHapFile);
       const snapshottedHap = {
@@ -5773,7 +5853,7 @@ export class InstallerController {
       effectiveNotAfterMs - REMINDER_LEAD_DAYS * MS_PER_DAY
     );
     const title = '调试签名即将到期';
-    const body = '本地调试签名将在 3 天内到期，打开工作台即可同源密钥续签，无需卸载。';
+    const body = '本地调试签名将在 3 天内到期，打开应用安装助手即可同源密钥续签，无需卸载。';
     const res = await this.hostBridge.scheduleExpiryReminder(warnAtMs, title, body);
     const confirmed = Boolean(res?.ok === true && res?.scheduled === true);
     return {

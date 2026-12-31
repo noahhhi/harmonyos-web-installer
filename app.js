@@ -3,7 +3,7 @@
  * Runs seamlessly in Live Mode (http://127.0.0.1:41761/) and Demo Mode (?demo=1).
  */
 
-import { createVault } from './vault.js';
+import { assessPassphraseStrength, createVault } from './vault.js';
 import { loadSigner } from './signer_loader.js';
 import { applyThemeMode, initInfoPopovers, initOriginGuard, initThemeSelector } from './info_popover.js';
 import {
@@ -21,6 +21,90 @@ import {
 const AUTH_CHANNEL_NAME = 'sb-installer-auth-v1';
 const PENDING_AUTH_KEY = 'sb_pending_auth_state_id';
 const POLL_MS = 700;
+
+export const VAULT_CREDENTIAL_ID = 'PineTerm-Local-Vault';
+export const VAULT_CREDENTIAL_NAME = 'PineTerm 本地签名保险箱';
+export const PASSPHRASE_LABEL_CREATE = '本地口令（建议 8 位以上字母或数字，支持系统密码保险箱记住）';
+export const PASSPHRASE_PLACEHOLDER_CREATE = '设置本地口令（建议 8 位以上，不强制）';
+export const PASSPHRASE_PLACEHOLDER_UNLOCK = '输入已保存的本地口令（可自动填充）';
+export const HAP_RESIGN_BADGE_TEXT = '已签名安装包 · 将自动剥离旧签名并重新签发';
+
+/**
+ * Progressively stores the local vault passphrase into the browser/OS password manager
+ * via Credential Management API (`PasswordCredential`), silently ignoring unsupported environments.
+ */
+export async function maybeStoreVaultCredential(
+  passphrase,
+  { win = typeof window !== 'undefined' ? window : null, nav = typeof navigator !== 'undefined' ? navigator : null } = {}
+) {
+  const clean = String(passphrase || '');
+  if (!clean) return false;
+  try {
+    if (win?.PasswordCredential && typeof nav?.credentials?.store === 'function') {
+      await nav.credentials.store(
+        new win.PasswordCredential({
+          id: VAULT_CREDENTIAL_ID,
+          name: VAULT_CREDENTIAL_NAME,
+          password: clean,
+        })
+      );
+      return true;
+    }
+  } catch {
+    // Progressive enhancement: ignore unsupported WebViews/browsers silently
+  }
+  return false;
+}
+
+/**
+ * Dynamically keeps password-manager `autocomplete` and placeholder aligned with
+ * whether the passphrase input is creating a new vault (`new-password`) or unlocking (`current-password`).
+ */
+export function syncPassphraseInputAutocomplete(inputEl, { locked = false } = {}) {
+  if (!inputEl) return;
+  const ac = locked ? 'current-password' : 'new-password';
+  if (typeof inputEl.setAttribute === 'function') {
+    inputEl.setAttribute('autocomplete', ac);
+  }
+  inputEl.autocomplete = ac;
+  inputEl.placeholder = locked ? PASSPHRASE_PLACEHOLDER_UNLOCK : PASSPHRASE_PLACEHOLDER_CREATE;
+}
+
+/**
+ * Renders live non-blocking passphrase strength guidance using pure textContent + CSS classes.
+ */
+export function renderPassphraseStrengthHint(hintEl, passphrase, { creating = true } = {}) {
+  if (!hintEl) return null;
+  if (!creating) {
+    hintEl.hidden = true;
+    hintEl.textContent = '';
+    hintEl.className = 'field-hint';
+    return null;
+  }
+  const raw = String(passphrase || '');
+  if (!raw) {
+    hintEl.hidden = true;
+    hintEl.textContent = '';
+    hintEl.className = 'field-hint';
+    return { ok: false, strong: false, level: 'empty', hint: '' };
+  }
+  const assessment = assessPassphraseStrength(raw);
+  hintEl.hidden = false;
+  hintEl.textContent = assessment.hint;
+  hintEl.className = assessment.level === 'good' ? 'field-hint is-good' : 'field-hint is-warn';
+  return assessment;
+}
+
+/**
+ * Renders the Step 4 reassuring badge when a user selects an already-signed HAP that will be auto-stripped & re-signed.
+ */
+export function renderHapResignBadge(badgeEl, hap) {
+  if (!badgeEl) return false;
+  const show = Boolean(hap && hap.wasPreviouslySigned === true);
+  badgeEl.hidden = !show;
+  badgeEl.textContent = show ? HAP_RESIGN_BADGE_TEXT : '';
+  return show;
+}
 
 function byId(id) {
   return document.getElementById(id);
@@ -724,6 +808,7 @@ async function bootstrapApp() {
     vaultPassphraseForm: byId('vault-passphrase-form'),
     vaultPassphraseLabel: byId('vault-passphrase-label'),
     vaultPassphraseInput: byId('vault-passphrase-input'),
+    vaultPassphraseHint: byId('vault-passphrase-hint'),
     vaultPassphraseError: byId('vault-passphrase-error'),
     btnVaultUnlock: byId('btn-vault-unlock'),
     btnVaultLock: byId('btn-vault-lock'),
@@ -803,7 +888,9 @@ async function bootstrapApp() {
     authLoginBox: byId('auth-login-box'),
     chkAuthPersist: byId('chk-auth-persist'),
     authPassphraseWrap: byId('auth-passphrase-wrap'),
+    authSavePassphraseLabel: byId('auth-save-passphrase-label'),
     authSavePassphrase: byId('auth-save-passphrase'),
+    authSavePassphraseHint: byId('auth-save-passphrase-hint'),
     btnAuthEnablePersist: byId('btn-auth-enable-persist'),
     authPersistHint: byId('auth-persist-hint'),
     authError: byId('auth-error'),
@@ -838,6 +925,7 @@ async function bootstrapApp() {
     btnInstallGoAuth: byId('btn-install-go-auth'),
     hapInspectCard: byId('hap-inspect-card'),
     hapAppName: byId('hap-app-name'),
+    hapResignBadge: byId('hap-resign-badge'),
     hapProfileExpiryBadge: byId('hap-profile-expiry-badge'),
     hapVersionBadge: byId('hap-version-badge'),
     hapAbiBadge: byId('hap-abi-badge'),
@@ -862,7 +950,9 @@ async function bootstrapApp() {
     vaultRequiredTitle: byId('vault-required-title'),
     vaultRequiredDesc: byId('vault-required-desc'),
     installVaultForm: byId('install-vault-form'),
+    installVaultPassphraseLabel: byId('install-vault-passphrase-label'),
     installVaultPassphrase: byId('install-vault-passphrase'),
+    installVaultPassphraseHint: byId('install-vault-passphrase-hint'),
     btnInstallUnlockVault: byId('btn-install-unlock-vault'),
     installVaultError: byId('install-vault-error'),
     signProgressWrap: byId('sign-progress-wrap'),
@@ -1037,17 +1127,22 @@ async function bootstrapApp() {
 
       if (dom.vaultPassphraseLabel) {
         if (pState === 'locked') {
-          dom.vaultPassphraseLabel.textContent = '输入本地保险库口令以解封私钥与缓存';
+          dom.vaultPassphraseLabel.textContent = '本地口令（已锁定，支持系统密码保险箱自动填充）';
         } else if (pState === 'unlocked') {
           dom.vaultPassphraseLabel.textContent = '持久化保险库已解锁（IndexedDB 无裸私钥句柄）';
         } else {
-          dom.vaultPassphraseLabel.textContent =
-            '此口令直接保护你的调试签名私钥（至少 10 位或 4 词）';
+          dom.vaultPassphraseLabel.textContent = PASSPHRASE_LABEL_CREATE;
         }
       }
       if (dom.vaultPassphraseInput) {
         dom.vaultPassphraseInput.hidden = pState === 'unlocked';
+        syncPassphraseInputAutocomplete(dom.vaultPassphraseInput, { locked: pState === 'locked' });
       }
+      renderPassphraseStrengthHint(
+        dom.vaultPassphraseHint,
+        dom.vaultPassphraseInput?.value || '',
+        { creating: pState === 'session-only' }
+      );
       if (dom.btnVaultUnlock) {
         dom.btnVaultUnlock.hidden = pState === 'unlocked';
         dom.btnVaultUnlock.textContent = pState === 'locked' ? '解锁保险库' : '启用口令持久化';
@@ -1417,8 +1512,15 @@ async function bootstrapApp() {
     // Sync persistence passphrase box visibility when vault unlock state changes
     if (dom.chkAuthPersist && dom.authPassphraseWrap) {
       const wantPersist = Boolean(dom.chkAuthPersist.checked);
-      const vaultUnlocked = snap.vaultSummary?.persistenceState === 'unlocked';
+      const pState = snap.vaultSummary?.persistenceState || 'session-only';
+      const vaultUnlocked = pState === 'unlocked';
       dom.authPassphraseWrap.hidden = !wantPersist || vaultUnlocked;
+      syncPassphraseInputAutocomplete(dom.authSavePassphrase, { locked: pState === 'locked' });
+      renderPassphraseStrengthHint(
+        dom.authSavePassphraseHint,
+        dom.authSavePassphrase?.value || '',
+        { creating: !dom.authPassphraseWrap.hidden && pState !== 'locked' }
+      );
       if (dom.authPersistHint) {
         dom.authPersistHint.textContent = wantPersist && vaultUnlocked ? '口令保险库已就绪' : '';
       }
@@ -1538,6 +1640,7 @@ async function bootstrapApp() {
 
     const hap = snap.install.hap;
     dom.hapInspectCard.hidden = !hap;
+    renderHapResignBadge(dom.hapResignBadge, hap);
     if (hap) {
       dom.hapAppName.textContent = hap.appName;
       dom.hapFilename.textContent = hap.filename;
@@ -1630,9 +1733,20 @@ async function bootstrapApp() {
           }
           if (dom.vaultRequiredDesc) {
             dom.vaultRequiredDesc.textContent = isLocked
-              ? '本地口令保险库当前处于锁定状态，输入原口令解锁后即可使用同源 P-256 私钥签名与续签。'
-              : '请勿卸载！使用同源密钥原位覆盖安装可保留应用数据与授权；首次签名前需启用口令保险库加密保存私钥，确保 14 天到期后始终可恢复续签。';
+              ? '本地口令保险库当前处于锁定状态，输入已保存的本地口令（可由系统密码保险箱自动填充）解锁后，即可使用同源 P-256 私钥签名与续签。'
+              : '请勿卸载！设置本地口令保存同源 P-256 私钥后，14 天到期续签时可直接原位覆盖并尽量保留应用数据与授权。不强制复杂度，可输入简短数字 PIN，也可交给系统密码保险箱记住。';
           }
+          if (dom.installVaultPassphraseLabel) {
+            dom.installVaultPassphraseLabel.textContent = isLocked
+              ? '本地口令（已锁定，支持系统密码保险箱自动填充）'
+              : PASSPHRASE_LABEL_CREATE;
+          }
+          syncPassphraseInputAutocomplete(dom.installVaultPassphrase, { locked: isLocked });
+          renderPassphraseStrengthHint(
+            dom.installVaultPassphraseHint,
+            dom.installVaultPassphrase?.value || '',
+            { creating: !isLocked }
+          );
           if (dom.btnInstallUnlockVault) {
             dom.btnInstallUnlockVault.textContent = isLocked ? '解锁保险库' : '创建并解锁保险库';
           }
@@ -1995,6 +2109,13 @@ async function bootstrapApp() {
   });
 
   // Inline Step 4 vault unlock/create form (P0-3 VAULT_REQUIRED_FOR_SIGNING prompt)
+  dom.installVaultPassphrase?.addEventListener('input', () => {
+    const pState = controller?.state?.vaultSummary?.persistenceState || 'session-only';
+    renderPassphraseStrengthHint(dom.installVaultPassphraseHint, dom.installVaultPassphrase.value, {
+      creating: pState !== 'locked',
+    });
+  });
+
   dom.installVaultForm?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!controller) return;
@@ -2004,8 +2125,12 @@ async function bootstrapApp() {
       dom.installVaultError.textContent = '';
     }
     try {
-      await controller.unlockOrEnableVault(pass);
+      const res = await controller.unlockOrEnableVault(pass);
+      if (res?.created) {
+        await maybeStoreVaultCredential(pass);
+      }
       if (dom.installVaultPassphrase) dom.installVaultPassphrase.value = '';
+      renderPassphraseStrengthHint(dom.installVaultPassphraseHint, '', { creating: false });
     } catch (err) {
       if (dom.installVaultError) {
         dom.installVaultError.hidden = false;
@@ -2107,9 +2232,14 @@ async function bootstrapApp() {
       const site = getSelectedAuthSite();
       const wantPersist = Boolean(dom.chkAuthPersist?.checked);
       const vaultUnlocked = controller.vault.isPersistentUnlocked();
+      const wasSessionOnly =
+        (controller.state.vaultSummary?.persistenceState || 'session-only') === 'session-only';
       const passphrase = !auto && wantPersist && !vaultUnlocked ? dom.authSavePassphrase?.value || '' : '';
       const persistTokens = wantPersist && (vaultUnlocked || Boolean(passphrase));
       const res = await controller.startAuth(site, { persistTokens, passphrase });
+      if (passphrase && wasSessionOnly && controller.vault.isPersistentUnlocked()) {
+        await maybeStoreVaultCredential(passphrase);
+      }
       if (!res || res.cancelled || !res.stateId) {
         return null;
       }
@@ -2191,13 +2321,25 @@ async function bootstrapApp() {
     }
   });
 
-  dom.btnAuthEnablePersist?.addEventListener('click', async () => {
+  dom.authSavePassphrase?.addEventListener('input', () => {
+    const pState = controller?.state?.vaultSummary?.persistenceState || 'session-only';
+    renderPassphraseStrengthHint(dom.authSavePassphraseHint, dom.authSavePassphrase.value, {
+      creating: pState !== 'locked',
+    });
+  });
+
+  dom.authPassphraseWrap?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
     if (!controller) return;
     const pass = dom.authSavePassphrase?.value || '';
     try {
-      await controller.unlockOrEnableVault(pass);
+      const res = await controller.unlockOrEnableVault(pass);
+      if (res?.created) {
+        await maybeStoreVaultCredential(pass);
+      }
       controller.setAuthPersistenceOptions({ persist: true });
       if (dom.authSavePassphrase) dom.authSavePassphrase.value = '';
+      renderPassphraseStrengthHint(dom.authSavePassphraseHint, '', { creating: false });
       if (dom.authError) {
         dom.authError.hidden = true;
         dom.authError.textContent = '';
@@ -2319,6 +2461,13 @@ async function bootstrapApp() {
   dom.btnAuthSkipOffline?.addEventListener('click', () => controller?.setActiveStep('install'));
 
   // Vault passphrase enable / unlock / lock controls
+  dom.vaultPassphraseInput?.addEventListener('input', () => {
+    const pState = controller?.state?.vaultSummary?.persistenceState || 'session-only';
+    renderPassphraseStrengthHint(dom.vaultPassphraseHint, dom.vaultPassphraseInput.value, {
+      creating: pState === 'session-only',
+    });
+  });
+
   dom.vaultPassphraseForm?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!controller) return;
@@ -2328,8 +2477,12 @@ async function bootstrapApp() {
       dom.vaultPassphraseError.textContent = '';
     }
     try {
-      await controller.unlockOrEnableVault(pass);
+      const res = await controller.unlockOrEnableVault(pass);
+      if (res?.created) {
+        await maybeStoreVaultCredential(pass);
+      }
       if (dom.vaultPassphraseInput) dom.vaultPassphraseInput.value = '';
+      renderPassphraseStrengthHint(dom.vaultPassphraseHint, '', { creating: false });
     } catch (err) {
       if (dom.vaultPassphraseError) {
         dom.vaultPassphraseError.hidden = false;
@@ -2472,12 +2625,38 @@ async function bootstrapApp() {
     controller?.setNotice('good', '已模拟重载：配对并连上无线调试后可验证口令保险库续期。');
   });
 
+  // Random strong passphrase generator helper (WebCrypto CSPRNG) for one-tap creation & password-manager save
+  const generateStrongPassphrase = (length = 16) => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    const bytes = new Uint8Array(length);
+    crypto.getRandomValues(bytes);
+    let out = '';
+    for (let i = 0; i < length; i++) {
+      out += alphabet[bytes[i] % alphabet.length];
+    }
+    return out;
+  };
+  const wireRandomGenButton = (btnId, inputId) => {
+    const btn = document.getElementById(btnId);
+    const input = document.getElementById(inputId);
+    if (!btn || !input) return;
+    btn.addEventListener('click', () => {
+      input.value = generateStrongPassphrase(16);
+      input.focus();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  wireRandomGenButton('btn-auth-gen-passphrase', 'auth-save-passphrase');
+  wireRandomGenButton('btn-install-gen-passphrase', 'install-vault-passphrase');
+  wireRandomGenButton('btn-vault-gen-passphrase', 'vault-passphrase-input');
+
   // Soft-keyboard (IME) viewport auto-lift: ensure focused inputs always scroll cleanly above IME
   const isEditableField = (el) => {
     if (!el || typeof el.tagName !== 'string') return false;
     const tag = el.tagName.toUpperCase();
     if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
     if (tag !== 'INPUT') return false;
+    if (el.readOnly) return false;
     const t = String(el.type || 'text').toLowerCase();
     return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'hidden', 'range'].includes(t);
   };
