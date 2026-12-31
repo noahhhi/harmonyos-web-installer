@@ -2472,6 +2472,59 @@ async function bootstrapApp() {
     controller?.setNotice('good', '已模拟重载：配对并连上无线调试后可验证口令保险库续期。');
   });
 
+  // Soft-keyboard (IME) viewport auto-lift: ensure focused inputs always scroll cleanly above IME
+  const isEditableField = (el) => {
+    if (!el || typeof el.tagName !== 'string') return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag !== 'INPUT') return false;
+    const t = String(el.type || 'text').toLowerCase();
+    return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'hidden', 'range'].includes(t);
+  };
+  let imeScrollTimer = null;
+  const scrollFocusedFieldAboveIme = (delayMs = 120) => {
+    if (imeScrollTimer) {
+      clearTimeout(imeScrollTimer);
+      imeScrollTimer = null;
+    }
+    imeScrollTimer = setTimeout(() => {
+      imeScrollTimer = null;
+      const active = document.activeElement;
+      if (isEditableField(active) && typeof active.scrollIntoView === 'function') {
+        try {
+          active.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        } catch {
+          active.scrollIntoView();
+        }
+      }
+    }, delayMs);
+  };
+  document.addEventListener('focusin', (ev) => {
+    if (isEditableField(ev.target)) {
+      document.body.classList.add('ime-active');
+      scrollFocusedFieldAboveIme(140);
+    }
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (!isEditableField(document.activeElement)) {
+        document.body.classList.remove('ime-active');
+      }
+    }, 120);
+  });
+  window.addEventListener('resize', () => {
+    if (isEditableField(document.activeElement)) {
+      scrollFocusedFieldAboveIme(60);
+    }
+  });
+  if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+    window.visualViewport.addEventListener('resize', () => {
+      if (isEditableField(document.activeElement)) {
+        scrollFocusedFieldAboveIme(60);
+      }
+    });
+  }
+
   await checkAndRequestStoragePersistence();
   await initController({ keepVault: true });
 }
